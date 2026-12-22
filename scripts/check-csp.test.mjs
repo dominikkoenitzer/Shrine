@@ -32,7 +32,7 @@ const check = (html, hashes = []) => {
   const policy = `default-src 'self'; script-src 'self' ${hashes.join(' ')}; object-src 'none'`
   const vercel = { headers: [{ source: '/(.*)', headers: [{ key: 'Content-Security-Policy', value: policy }] }] }
   fs.writeFileSync(path.join(folder, 'vercel.json'), JSON.stringify(vercel))
-  return outcome(spawnSync(process.execPath, [script], { cwd: folder, encoding: 'utf8' }))
+  return outcome(spawnSync(process.execPath, [script], { cwd: folder, encoding: 'utf8', timeout: 10_000 }))
 }
 
 const page = (scripts) => `<!doctype html><html><head>${scripts}</head><body></body></html>`
@@ -107,5 +107,39 @@ describe('check-csp', () => {
 
   it('reads a no-break space before the equals sign as part of the name', () => {
     expect(check(page(`<script type${String.fromCharCode(0xa0)}="application/json">${body}</script>`))).toBe('blocked')
+  })
+
+  it('reads a form feed between attributes as whitespace', () => {
+    expect(check(page(`<script\ftype="application/json">${body}</script>`))).toBe('passed')
+  })
+
+  it('takes the first of a repeated attribute', () => {
+    expect(check(page(`<script type="application/json" type="text/javascript">${body}</script>`))).toBe('passed')
+  })
+
+  it('reads a single-quoted type', () => {
+    expect(check(page(`<script type='module'>${body}</script>`))).toBe('blocked')
+  })
+
+  it('reads the language attribute when there is no type', () => {
+    expect(check(page(`<script language="vbscript">${body}</script>`))).toBe('passed')
+    expect(check(page(`<script language="javascript">${body}</script>`))).toBe('blocked')
+  })
+
+  it('does not read a longer tag name as a script', () => {
+    expect(check(page(`<scripted>${body}</script>`))).toBe('passed')
+  })
+
+  it('does not read a script tag inside a script body as another script', () => {
+    const inner = "document.write('<script>' + 1)"
+    expect(check(page(`<script>${inner}</script>`), [hashOf(inner)])).toBe('passed')
+  })
+
+  it('passes a script the page never closes, which never runs', () => {
+    expect(check(`<!doctype html><html><head><script>${body}`)).toBe('passed')
+  })
+
+  it('passes a script tag the page ends inside', () => {
+    expect(check(`<!doctype html><script data-x='<script>${body}</script>`)).toBe('passed')
   })
 })
