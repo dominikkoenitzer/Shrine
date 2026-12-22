@@ -40,10 +40,11 @@ const fake = vi.hoisted(() => {
 
 vi.mock('three', async (importOriginal) => ({ ...(await importOriginal<typeof import('three')>()), WebGLRenderer: fake.FakeRenderer }))
 
-// the browser's session history: entries keep their state, back fires popstate
-function fakeHistory(start: unknown = null) {
-  const entries: unknown[] = [null, start]
-  let at = 1
+// one tab's session history as the browser keeps it: a step's state is a
+// copy that survives a reload, a new step drops the ones ahead, and back
+// moves a task later and then fires popstate with the step's state
+function fakeHistory(entries: unknown[] = [null]) {
+  let at = entries.length - 1
   const win = window as unknown as ReturnType<typeof fake.listeners>
   return {
     entries,
@@ -58,9 +59,11 @@ function fakeHistory(start: unknown = null) {
       entries[at] = structuredClone(state)
     },
     back() {
-      if (at === 0) return
-      at--
-      win.dispatch('popstate', { state: entries[at] })
+      setTimeout(() => {
+        if (at === 0) return
+        at--
+        win.dispatch('popstate', { state: entries[at] })
+      }, 0)
     },
   }
 }
@@ -211,17 +214,28 @@ describe('?season', () => {
 
 describe('the history entry the browser keeps', () => {
   type Inner = { look: { place: string | null; update(dt: number): unknown }; visit(place: string | null): void }
+  const back = () => new Promise((resolve) => {
+    history.back()
+    setTimeout(resolve, 0)
+  })
 
   it('goes home for a place it does not know or a state of the wrong shape', async () => {
     const { Realm } = await import('./realm')
-    for (const state of [{ sandoPlace: 'torii' }, { sandoPlace: 'toString' }, { sandoPlace: 42 }, { sandoPlace: ['pond'] }, { sandoPlace: { x: 1 } }, 'pond', 7, null]) {
+    for (const state of [{ sandoPlace: 'torii' }, { sandoPlace: 'toString' }, { sandoPlace: '__proto__' }, { sandoPlace: 42 }, { sandoPlace: ['pond'] }, { sandoPlace: { x: 1 } }, 'pond', 7, null]) {
+      // a step before the page's own holds a state the garden did not write
+      const tab = fakeHistory([state, null])
+      vi.stubGlobal('history', tab)
       const realm = new Realm(container(), { tier: 'high', reducedMotion: false })
       const inner = realm as unknown as Inner
       inner.visit('pond')
-      ;(history as unknown as { replaceState(s: unknown): void }).replaceState(state)
-      ;(window as unknown as ReturnType<typeof fake.listeners>).dispatch('popstate', { state })
+      await back()
+      expect(inner.look.place).toBeNull()
+      await back()
+      expect(tab.state, JSON.stringify(state)).toEqual(state)
       expect(() => inner.look.update(0.016), JSON.stringify(state)).not.toThrow()
       expect(inner.look.place, JSON.stringify(state)).toBeNull()
+      // going home took no new step
+      expect(tab.entries, JSON.stringify(state)).toEqual([state, null, { sandoPlace: 'pond' }])
       realm.dispose()
     }
   })
