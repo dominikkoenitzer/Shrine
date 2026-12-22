@@ -89,6 +89,8 @@ export interface Window {
   budget: number
   /** the cost is the GPU's own (timer query), not the time between frames */
   timed: boolean
+  /** the mean time between the window's frames over what the frame cap gives them: 1 is on time. Absent where it was not measured. */
+  pace?: number
 }
 
 /**
@@ -100,7 +102,9 @@ export interface Window {
 export function stepScale(state: ScaleState, w: Window): ScaleState {
   if (state.settle > 0) return { ...state, settle: state.settle - 1 }
   const wait = Math.max(0, state.wait - 1)
-  if (w.p75 > w.budget * SLOW_RATIO) {
+  // a GPU that paces itself to the screen reads about one refresh interval whatever it draws: its time counts as slow only when the frames came late as well
+  const late = w.pace === undefined || w.pace > SLOW_RATIO
+  if (w.p75 > w.budget * SLOW_RATIO && (!w.timed || late)) {
     if (state.scale <= MIN_SCALE) return { ...state, good: 0, wait, probing: false }
     // with the GPU's own time the right scale can be computed; frame gaps
     // only say "too slow": one step, or two when far over
