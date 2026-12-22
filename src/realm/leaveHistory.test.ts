@@ -33,13 +33,21 @@ const fake = vi.hoisted(() => {
 
 vi.mock('three', async (importOriginal) => ({ ...(await importOriginal<typeof import('three')>()), WebGLRenderer: fake.FakeRenderer }))
 
-// the session history of one tab: a list of states and where the tab is in it
+// the session history of one tab, which came to the garden from another
+// page: each entry has its page and state. As in a browser, back() moves only
+// when the task ends, and only a step within the garden's page fires popstate.
 function fakeHistory(win: ReturnType<typeof fake.listeners>) {
-  const entries: unknown[] = [null]
-  let index = 0
+  const entries: { page: string; state: unknown }[] = [
+    { page: 'before', state: null },
+    { page: 'garden', state: null },
+  ]
+  let index = 1
   return {
     get state() {
-      return entries[index]
+      return entries[index].state
+    },
+    get page() {
+      return entries[index].page
     },
     get length() {
       return entries.length
@@ -48,16 +56,19 @@ function fakeHistory(win: ReturnType<typeof fake.listeners>) {
       return index
     },
     pushState(state: unknown) {
-      entries.splice(index + 1, entries.length, state)
+      entries.splice(index + 1, entries.length, { page: 'garden', state })
       index++
     },
     replaceState(state: unknown) {
-      entries[index] = state
+      entries[index].state = state
     },
     back() {
-      if (index === 0) return
-      index--
-      setTimeout(() => win.dispatch('popstate'), 0)
+      setTimeout(() => {
+        if (index === 0) return
+        const from = entries[index].page
+        index--
+        if (entries[index].page === from) win.dispatch('popstate')
+      }, 0)
     },
   }
 }
@@ -98,12 +109,16 @@ describe('history when the scene is dropped', () => {
     const realm = new Realm(container(), { tier: 'high', reducedMotion: false })
     // a keyboard visitor tabs to a link while the scene still loads
     realm.focusLink(0)
-    expect(history.length).toBe(2)
-    expect(history.index).toBe(1)
+    expect(history.length).toBe(3)
+    expect(history.index).toBe(2)
     // a file fails and the page shows the still view instead
     realm.dispose()
     await wait(5)
-    expect(history.index).toBe(0)
+    expect(history.index).toBe(1)
+    expect(history.state).toBe(null)
+    history.back()
+    await wait(5)
+    expect(history.page).toBe('before')
   })
 
   it('leaves history alone when the view is on the path', async () => {
@@ -111,7 +126,30 @@ describe('history when the scene is dropped', () => {
     const realm = new Realm(container(), { tier: 'high', reducedMotion: false })
     realm.dispose()
     await wait(5)
-    expect(history.length).toBe(1)
-    expect(history.index).toBe(0)
+    expect(history.length).toBe(2)
+    expect(history.index).toBe(1)
+    expect(history.page).toBe('garden')
+  })
+
+  it('a scene built again after a lost GPU starts on the path, with no step left behind', async () => {
+    const { Realm } = await import('./realm')
+    const old = new Realm(container(), { tier: 'high', reducedMotion: false })
+    old.visit('pond')
+    // the page drops the scene and builds the next one before the step is taken back
+    old.dispose()
+    const next = new Realm(container(), { tier: 'high', reducedMotion: false })
+    await wait(5)
+    expect(next.place).toBe(null)
+    expect(history.index).toBe(1)
+    // the new scene's own close view still comes back with one back
+    next.visit('pond')
+    expect(next.place).toBe('pond')
+    history.back()
+    await wait(5)
+    expect(next.place).toBe(null)
+    expect(history.page).toBe('garden')
+    next.dispose()
+    await wait(5)
+    expect(history.index).toBe(1)
   })
 })
