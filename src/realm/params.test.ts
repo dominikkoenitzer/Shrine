@@ -208,3 +208,21 @@ describe('?season', () => {
     expect(posterFolder('__proto__', ONE)).toBe('/realm')
   })
 })
+
+describe('the history entry the browser keeps', () => {
+  type Inner = { look: { place: string | null; update(dt: number): unknown }; visit(place: string | null): void }
+
+  it('goes home for a place it does not know or a state of the wrong shape', async () => {
+    const { Realm } = await import('./realm')
+    for (const state of [{ sandoPlace: 'torii' }, { sandoPlace: 'toString' }, { sandoPlace: 42 }, { sandoPlace: ['pond'] }, { sandoPlace: { x: 1 } }, 'pond', 7, null]) {
+      const realm = new Realm(container(), { tier: 'high', reducedMotion: false })
+      const inner = realm as unknown as Inner
+      inner.visit('pond')
+      ;(history as unknown as { replaceState(s: unknown): void }).replaceState(state)
+      ;(window as unknown as ReturnType<typeof fake.listeners>).dispatch('popstate', { state })
+      expect(() => inner.look.update(0.016), JSON.stringify(state)).not.toThrow()
+      expect(inner.look.place, JSON.stringify(state)).toBeNull()
+      realm.dispose()
+    }
+  })
+})

@@ -4,7 +4,7 @@ import { buildSky, sunKnown, type SkyResult } from './sky'
 import { prefetchScans } from './rocks'
 import { realmUniforms, SUN_DIRECTION } from './atmosphere'
 import { prefetchSets, setMaxAnisotropy, setUploader, upgradeTextures } from './assets'
-import { Look, PORTRAIT_TURN, heading, type Place } from './look'
+import { Look, PLACES, PORTRAIT_TURN, heading, type Place } from './look'
 import { pondSdf, POND_LEVEL } from './layout'
 import { Ambience } from './ambience'
 import { FrameTimer, GpuTimer } from './gpuTimer'
@@ -427,8 +427,8 @@ export class Realm {
   }
 
   private onPopState = () => {
-    const place = (history.state as { sandoPlace?: Place } | null)?.sandoPlace ?? null
-    this.look.go(place)
+    const place = (history.state as { sandoPlace?: unknown } | null)?.sandoPlace
+    this.look.go(typeof place === 'string' && Object.hasOwn(PLACES, place) ? (place as Place) : null)
   }
 
   private onKey = (e: KeyboardEvent) => {
