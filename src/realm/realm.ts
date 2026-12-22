@@ -1009,6 +1009,8 @@ export class Realm {
     for (const type of ['pointermove', 'pointerdown', 'wheel', 'keydown', 'touchstart']) window.removeEventListener(type, this.onInput)
     window.removeEventListener('keydown', this.onKey)
     window.removeEventListener('popstate', this.onPopState)
+    // a close view's step in history goes with the scene, or the next back would do nothing
+    if ((history.state as { sandoPlace?: string } | null)?.sandoPlace) history.back()
     this.ambience.dispose()
     setUploader(null)
     const el = this.renderer.domElement
