@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 import {
   FIRST_BACKOFF,
   GOOD_TO_STEP_UP,
+  MAX_BACKOFF,
   MIN_SCALE,
   PIXEL_SHARE,
   STEP,
@@ -45,17 +46,29 @@ describe('scales', () => {
     // four times the budget: half the side
     expect(initialScale(BUDGET * 4, BUDGET)).toBeCloseTo(snapScale(Math.sqrt(0.9 / 4)))
     expect(initialScale(BUDGET * 100, BUDGET)).toBeCloseTo(MIN_SCALE)
+    // half again over the budget: the side of 0.9 / 1.5 of the area
+    expect(initialScale(BUDGET * 1.5, BUDGET)).toBeCloseTo(STEP ** 3)
   })
 
   it('takes percentiles of unsorted frames', () => {
     expect(percentile([5, 1, 4, 2, 3], 0.75)).toBe(4)
     expect(percentile([], 0.75)).toBe(0)
+    expect(percentile([9, 100, 12, 10], 0.75)).toBe(100)
   })
 })
 
 describe('a fast device', () => {
   it('stays at full resolution for good', () => {
     const s = run(initialScaleState(1), gaps(BUDGET), 100)
+    expect(s.scale).toBe(1)
+  })
+
+  it('comes back to full resolution after one slow window as after any step down', () => {
+    let s = run(initialScaleState(1), gaps(BUDGET), 1 + GOOD_TO_STEP_UP)
+    s = run(s, gaps(BUDGET * 1.4), 1)
+    expect(s.scale).toBeCloseTo(STEP)
+    expect(s.wait).toBe(0)
+    s = run(s, gaps(BUDGET), 1 + GOOD_TO_STEP_UP)
     expect(s.scale).toBe(1)
   })
 
@@ -146,7 +159,37 @@ describe('stepping up', () => {
     }
     const gapsBetween = tries.slice(1).map((t, i) => t - tries[i]!)
     for (let i = 1; i < gapsBetween.length; i++) expect(gapsBetween[i]!).toBeGreaterThanOrEqual(gapsBetween[i - 1]!)
+    expect(tries.length).toBeGreaterThan(2)
     expect(tries.length).toBeLessThan(10)
+  })
+
+  it('never waits longer than the longest backoff', () => {
+    let s = initialScaleState(STEP)
+    for (let w = 0; w < 2000; w++) s = stepScale(s, gaps(s.scale >= 1 ? BUDGET * 1.4 : BUDGET))
+    expect(s.backoff).toBe(MAX_BACKOFF)
+    expect(s.wait).toBeLessThanOrEqual(MAX_BACKOFF)
+  })
+
+  it('counts only good windows in a row', () => {
+    let s = initialScaleState(STEP)
+    for (let w = 0; w < 30; w++) s = stepScale(s, gpu(w % 2 ? BUDGET * 0.3 : BUDGET))
+    expect(s.scale).toBeCloseTo(STEP)
+  })
+
+  it('does not count a slow window after a step that held as a failed try', () => {
+    let s = run(initialScaleState(STEP ** 2), gaps(BUDGET), 1 + GOOD_TO_STEP_UP)
+    expect(s.scale).toBeCloseTo(STEP)
+    s = run(s, gaps(BUDGET), 2)
+    s = run(s, gaps(BUDGET * 1.4), 1)
+    expect(s.scale).toBeCloseTo(STEP ** 2)
+    expect(s.failedAt).toBe(Infinity)
+    expect(s.wait).toBe(0)
+  })
+
+  it('climbs back from the lowest scale as soon as the frames have room', () => {
+    let s = run(initialScaleState(MIN_SCALE), gpu(BUDGET * 2), 2)
+    s = run(s, gpu(BUDGET * 0.3), GOOD_TO_STEP_UP)
+    expect(s.scale).toBeGreaterThan(MIN_SCALE)
   })
 
   it('keeps a step that held for a full window', () => {
