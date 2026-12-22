@@ -43,7 +43,8 @@ vi.mock('./sky', async (importOriginal) => {
 vi.mock('./assets', async (importOriginal) => ({ ...(await importOriginal<typeof import('./assets')>()), prefetchSets: () => {}, upgradeTextures: () => new Promise(() => {}) }))
 vi.mock('./rocks', async (importOriginal) => ({ ...(await importOriginal<typeof import('./rocks')>()), prefetchScans: () => {} }))
 
-// the session history of one tab: entries survive a reload, popstate fires on back
+// the session history of one tab: entries survive a reload; back moves and
+// fires popstate a task later, as a browser does for a step in the same page
 function tabHistory(win: ReturnType<typeof fake.listeners>) {
   const entries: unknown[] = [null]
   let at = 0
@@ -60,9 +61,11 @@ function tabHistory(win: ReturnType<typeof fake.listeners>) {
       entries[at] = state
     },
     back() {
-      if (at === 0) return
-      at--
-      win.dispatch('popstate')
+      setTimeout(() => {
+        if (at === 0) return
+        at--
+        win.dispatch('popstate')
+      }, 0)
     },
   }
 }
@@ -95,6 +98,9 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
+// lets a back step land
+const popped = () => new Promise((resolve) => setTimeout(resolve, 0))
+
 const container = () => ({ appendChild: vi.fn(), clientWidth: 800, clientHeight: 600 }) as unknown as HTMLElement
 
 describe('the close views and the browser history', () => {
@@ -107,25 +113,40 @@ describe('the close views and the browser history', () => {
 
     realm.visit('pond')
     win.dispatch('keydown', { key: 'Escape' })
+    await popped()
+    expect(realm.place).toBe(null)
 
+    // and back from the path does not reach the old close view
+    tab.back()
+    await popped()
     expect(realm.place).toBe(null)
   })
 
   it('keeps the close view a link took the keyboard to while the garden was building', async () => {
     const { Realm } = await import('./realm')
-    const realm = new Realm(container(), { tier: 'high', reducedMotion: true })
-    const internals = realm as unknown as { tick: () => void; pipeline: { precompile(): Promise<unknown> } }
+    const realm = new Realm(container(), { tier: 'high', reducedMotion: false })
+    const internals = realm as unknown as { tick: () => void; calibrate(): Promise<void>; look: { closeness: number }; pipeline: { precompile(): Promise<unknown> } }
     vi.spyOn(internals.pipeline, 'precompile').mockResolvedValue(undefined)
     // frames come, but none is drawn
     vi.stubGlobal('requestAnimationFrame', (fn: () => void) => (fn === internals.tick ? 1 : setTimeout(fn, 0)))
+    const calibrate = internals.calibrate.bind(realm)
+    let measured: string | null = 'not measured'
+    vi.spyOn(internals, 'calibrate').mockImplementation(async () => {
+      measured = realm.place
+      await calibrate()
+    })
 
     await realm.start(async () => {
       // the visitor tabs to a link before the garden shows
       realm.focusLink(0)
     })
 
+    // the frame cost is measured at the start view, then the eyes are at the rack at once
+    expect(measured).toBe(null)
     expect(realm.place).toBe('rack')
+    expect(internals.look.closeness).toBe(1)
     win.dispatch('keydown', { key: 'Escape' })
+    await popped()
     expect(realm.place).toBe(null)
   })
 })
