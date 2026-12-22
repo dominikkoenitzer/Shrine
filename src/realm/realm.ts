@@ -414,7 +414,7 @@ export class Realm {
   // fly to a place, with a step in the browser's history so back returns
   visit(place: Place | null): void {
     // the warm-up shows each close view in turn; the visitor's is the history's step
-    const at = this.warming ? ((history.state as { sandoPlace?: Place } | null)?.sandoPlace ?? null) : this.look.place
+    const at = this.warming ? this.keptPlace() : this.look.place
     if (place === at) return
     if (place && !at) history.pushState({ sandoPlace: place }, '')
     else if (place) history.replaceState({ sandoPlace: place }, '')
@@ -426,9 +426,14 @@ export class Realm {
     else this.look.go(null)
   }
 
-  private onPopState = () => {
+  // the close view the current history step names; any other state is the path
+  private keptPlace(): Place | null {
     const place = (history.state as { sandoPlace?: unknown } | null)?.sandoPlace
-    this.look.go(typeof place === 'string' && Object.hasOwn(PLACES, place) ? (place as Place) : null)
+    return typeof place === 'string' && Object.hasOwn(PLACES, place) ? (place as Place) : null
+  }
+
+  private onPopState = () => {
+    this.look.go(this.keptPlace())
   }
 
   private onKey = (e: KeyboardEvent) => {
@@ -638,7 +643,7 @@ export class Realm {
     await this.calibrate()
     if (this.disposed) return
     // a close view the visitor asked for meanwhile (a focused link, back) is where the eyes start
-    this.look.go((history.state as { sandoPlace?: Place } | null)?.sandoPlace ?? null, true)
+    this.look.go(this.keptPlace(), true)
     this.warming = false
     this.buildTimes.push(['warm-up', Math.round(performance.now() - t0)])
     this.buildTimes.push(['programs', this.renderer.info.programs?.length ?? 0])

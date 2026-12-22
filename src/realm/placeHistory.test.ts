@@ -179,4 +179,50 @@ describe('the close views and the browser history', () => {
       expect(tab.state).toBe(null)
     })
   }
+
+  // a step before the page's own holds a state the garden did not write, and
+  // the visitor steps back to it while the screen is still dark
+  function backDuringWarmUp(realm: import('./realm').Realm, then?: () => void) {
+    const internals = realm as unknown as { tick: () => void; pipeline: { precompile(): Promise<unknown> } }
+    vi.spyOn(internals.pipeline, 'precompile').mockResolvedValue(undefined)
+    let frames = 0
+    vi.stubGlobal('requestAnimationFrame', (fn: () => void) => {
+      if (fn === internals.tick) return 1
+      frames++
+      if (frames === 1) tab.back()
+      if (frames === 4) then?.()
+      return setTimeout(fn, 0)
+    })
+  }
+
+  it('starts on the path when a back step in the warm-up lands on a place it does not know', async () => {
+    const { Realm } = await import('./realm')
+    tab.replaceState({ sandoPlace: 'torii' })
+    tab.pushState(null)
+    const realm = new Realm(container(), { tier: 'high', reducedMotion: true })
+    backDuringWarmUp(realm)
+
+    await realm.start(async () => {})
+
+    expect(tab.state).toEqual({ sandoPlace: 'torii' })
+    expect(realm.place).toBe(null)
+    const look = (realm as unknown as { look: { update(dt: number): unknown } }).look
+    expect(() => look.update(0.016)).not.toThrow()
+  })
+
+  it('takes a new step for a link focused after a back step in the warm-up reached a place it does not know', async () => {
+    const { Realm } = await import('./realm')
+    tab.replaceState({ sandoPlace: 'torii' })
+    tab.pushState(null)
+    const realm = new Realm(container(), { tier: 'high', reducedMotion: true })
+    backDuringWarmUp(realm, () => realm.focusLink(0))
+
+    await realm.start(async () => {})
+
+    expect(realm.place).toBe('rack')
+    expect(tab.entries).toEqual([{ sandoPlace: 'torii' }, { sandoPlace: 'rack' }])
+    win.dispatch('keydown', { key: 'Escape' })
+    await popped()
+    expect(realm.place).toBe(null)
+  })
 })
