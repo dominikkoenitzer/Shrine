@@ -34,7 +34,7 @@ Open http://localhost:1000 to see the site. The dev server hot-reloads on save.
 | Command           | What it does                                                        |
 | ----------------- | ------------------------------------------------------------------- |
 | `bun run dev`     | Start the Vite dev server on **port 1000** (`host: true`)           |
-| `bun run build`   | Type-check all project refs (`tsc -b`) then build the bundle        |
+| `bun run build`   | Type-check all project refs (`tsc -b`), build, check the CSP hash   |
 | `bun run lint`    | Run ESLint over the repo                                            |
 | `bun run test`    | Run the Vitest unit tests once (`test:watch` re-runs)               |
 | `bun run preview` | Serve the built `dist/` locally                                     |
