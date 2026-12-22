@@ -249,6 +249,8 @@ export class Realm {
     this.look = new Look(this.reduced)
     window.addEventListener('keydown', this.onKey)
     window.addEventListener('popstate', this.onPopState)
+    // a reload in a close view keeps its history step, but the page opens on the path
+    if ((history.state as { sandoPlace?: string } | null)?.sandoPlace) history.replaceState(null, '')
 
     const el = this.renderer.domElement
     el.addEventListener('pointermove', this.onPointerMove)
