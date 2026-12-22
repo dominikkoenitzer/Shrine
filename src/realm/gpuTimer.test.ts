@@ -38,6 +38,11 @@ function fakeGl(timer = true) {
   return gl
 }
 const timerOn = (gl: ReturnType<typeof fakeGl>) => new FrameTimer(gl as unknown as WebGL2RenderingContext)
+// each query made was deleted once: the fake queries can look alike, so by identity, not by value
+const expectAllDeleted = (gl: ReturnType<typeof fakeGl>) => {
+  expect(gl.deleted).toHaveLength(gl.created.length)
+  for (const q of gl.created) expect(gl.deleted).toContain(q)
+}
 
 describe('frame timer', () => {
   it('hands over finished frames in milliseconds, oldest first, each once', () => {
@@ -59,7 +64,7 @@ describe('frame timer', () => {
     expect(into).toEqual([4, 7.5])
     timer.collect(into)
     expect(into).toEqual([4, 7.5])
-    expect(gl.deleted).toEqual(gl.created)
+    expectAllDeleted(gl)
   })
 
   it('drops frames the GPU could not time', () => {
@@ -72,7 +77,7 @@ describe('frame timer', () => {
     const into: number[] = []
     timer.collect(into)
     expect(into).toEqual([])
-    expect(gl.deleted).toEqual(gl.created)
+    expectAllDeleted(gl)
   })
 
   it('keeps one query open at a time and only a few waiting', () => {
@@ -97,7 +102,7 @@ describe('frame timer', () => {
     timer.begin()
     timer.dispose()
     expect(gl.open).toBe(0)
-    expect(gl.deleted).toEqual(gl.created)
+    expectAllDeleted(gl)
   })
 
   it('does nothing without the timer', () => {
