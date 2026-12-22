@@ -8,7 +8,7 @@ import { Look, PORTRAIT_TURN, heading, type Place } from './look'
 import { pondSdf, POND_LEVEL } from './layout'
 import { Ambience } from './ambience'
 import { FrameTimer, GpuTimer } from './gpuTimer'
-import { MIN_SCALE, WINDOW_SECONDS, initialScale, initialScaleState, percentile, stepScale, type ScaleState } from './quality'
+import { MIN_SCALE, WINDOW_SECONDS, initialScale, initialScaleState, percentile, stepScale, type ScaleState, type Window } from './quality'
 import { dress } from './season'
 import type { Frame, Interactive, RealmPart, Tier } from './types'
 
@@ -136,7 +136,10 @@ export class Realm {
   // per frame: the GPU's time where there is a timer, else the cost of every fourth frame
   private costs: number[] = []
   private windowStart = 0
-  private lastWindow = { p75: 0, budget: 0, timed: false }
+  private lastWindow: Window = { p75: 0, budget: 0, timed: false }
+  // each frame's gap over the gap the frame cap gave it, for the open window
+  private paces: number[] = []
+  private interval = 1000 / MAX_FPS
   private calibration = { ms: 0, scale: 1 }
   private calibrating: number[] | null = null
   private drawStart = 0
@@ -817,6 +820,7 @@ export class Realm {
       const interval = 1000 / (this.calm ? CALM_FPS : MAX_FPS)
       if (now - this.lastDraw < interval - 1.5) return
       this.lastDraw = Math.max(this.lastDraw + interval, now - interval)
+      this.interval = interval
     }
     this.clock.update()
     const raw = this.clock.getDelta()
@@ -966,6 +970,7 @@ export class Realm {
     this.frameTimes.push(raw * 1000)
     if (this.frameTimes.length > 240) this.frameTimes.shift()
     if (!this.ready || UNCAPPED) return
+    this.paces.push((raw * 1000) / this.interval)
     const source = this.costSource
     // fenced frames add their own cost as they are drawn
     if (source === 'timer') this.frameTimer!.collect(this.costs)
@@ -979,12 +984,14 @@ export class Realm {
     this.windowStart = now
     const costs = this.costs
     const calm = this.windowCalm
+    const pace = this.paces.reduce((sum, p) => sum + p, 0) / this.paces.length
     this.costs = []
+    this.paces = []
     this.windowCalm = false
     if (calm) return
     const budget = this.frameBudget(timed)
     const p75 = percentile(costs, 0.75)
-    this.lastWindow = { p75: Math.round(p75 * 100) / 100, budget: Math.round(budget * 100) / 100, timed }
+    this.lastWindow = { p75: Math.round(p75 * 100) / 100, budget: Math.round(budget * 100) / 100, timed, pace: Math.round(pace * 100) / 100 }
     const next = stepScale(this.quality, this.lastWindow)
     // still far too slow at the lowest scale in the first half minute: this
     // device should not be asked to carry the scene at all

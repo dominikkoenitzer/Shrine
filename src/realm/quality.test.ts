@@ -187,3 +187,44 @@ describe('a phone at the calm rate', () => {
     expect(highest).toBe(1)
   })
 })
+
+describe('a GPU whose timer reads about one refresh interval whatever it draws', () => {
+  // pace: the mean time between the window's frames over what the frame cap gives them
+  const window = (p75: number, pace: number, budget = BUDGET): Window => ({ p75, budget, timed: true, pace })
+
+  it('does not step down while the frames come on time', () => {
+    // 60 windows are two minutes; the timer reads 18 to 26 ms against a budget of 16.67
+    let s = initialScaleState(1)
+    for (let w = 0; w < 60; w++) s = stepScale(s, window(18 + (w % 5) * 2, 1))
+    expect(s.scale).toBe(1)
+  })
+
+  it('steps down as before when the timer is high and the frames come late', () => {
+    const late = run(initialScaleState(1), window(BUDGET * 1.5, 2), 2)
+    const unmeasured = run(initialScaleState(1), gpu(BUDGET * 1.5), 2)
+    expect(late.scale).toBeLessThan(1)
+    expect(late).toEqual(unmeasured)
+  })
+
+  it('steps back up as before once the cost has room again', () => {
+    const down = run(initialScaleState(1), window(BUDGET * 1.5, 2), 2)
+    const withPace = run(down, window(BUDGET * 0.5, 1), 40)
+    const unmeasured = run(down, gpu(BUDGET * 0.5), 40)
+    expect(withPace.scale).toBe(1)
+    expect(withPace).toEqual(unmeasured)
+  })
+
+  it('leaves a phone at the calm rate as it was', () => {
+    const CALM = 1000 / 30
+    let withPace = initialScaleState(1)
+    let unmeasured = initialScaleState(1)
+    for (let w = 0; w < 90; w++) {
+      // the cost rises from 28 to 90 ms; frames at the calm rate are late once it passes 33
+      const cost = 28 + (62 * w) / 89
+      withPace = stepScale(withPace, window(cost * withPace.scale, Math.max(1, (cost * withPace.scale) / CALM), CALM))
+      unmeasured = stepScale(unmeasured, { p75: cost * unmeasured.scale, budget: CALM, timed: true })
+    }
+    expect(withPace).toEqual(unmeasured)
+    expect(withPace.scale).toBeCloseTo(MIN_SCALE)
+  })
+})
