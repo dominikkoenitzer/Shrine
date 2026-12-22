@@ -23,4 +23,9 @@ describe('the copies of the links', () => {
     const section = /## Where this points\n([\s\S]*?)\n##/.exec(llms)?.[1] ?? ''
     expect(hrefs(section, /^- \[[^\]]+\]\(([^)]+)\)/gm)).toEqual(expected)
   })
+
+  it("match in the Portfolio's llms.txt link in public/llms.txt", () => {
+    const portfolio = LINKS.find((link) => link.name === 'Portfolio')?.href
+    expect(hrefs(llms, /\(([^)]+)\/llms\.txt\)/g)).toEqual([portfolio])
+  })
 })
