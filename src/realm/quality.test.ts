@@ -139,7 +139,6 @@ describe('stepping up', () => {
     let s = initialScaleState(STEP)
     s = run(s, gaps(BUDGET), 1 + GOOD_TO_STEP_UP)
     expect(s.scale).toBe(1)
-    expect(s.probing).toBe(true)
     // too slow at full: back down, and full is off limits for a while
     s = run(s, gaps(BUDGET * 1.4), 2)
     expect(s.scale).toBeCloseTo(STEP)
@@ -176,14 +175,14 @@ describe('stepping up', () => {
     expect(s.scale).toBeCloseTo(STEP)
   })
 
-  it('does not count a slow window after a step that held as a failed try', () => {
+  it('counts a slow window soon after a step up as a failed try', () => {
     let s = run(initialScaleState(STEP ** 2), gaps(BUDGET), 1 + GOOD_TO_STEP_UP)
     expect(s.scale).toBeCloseTo(STEP)
     s = run(s, gaps(BUDGET), 2)
     s = run(s, gaps(BUDGET * 1.4), 1)
     expect(s.scale).toBeCloseTo(STEP ** 2)
-    expect(s.failedAt).toBe(Infinity)
-    expect(s.wait).toBe(0)
+    expect(s.failedAt).toBeCloseTo(STEP)
+    expect(s.wait).toBe(FIRST_BACKOFF)
   })
 
   it('climbs back from the lowest scale as soon as the frames have room', () => {
@@ -197,7 +196,6 @@ describe('stepping up', () => {
     s = run(s, gaps(BUDGET), 1 + GOOD_TO_STEP_UP)
     s = run(s, gaps(BUDGET), 2)
     expect(s.scale).toBe(1)
-    expect(s.probing).toBe(false)
   })
 })
 
@@ -269,5 +267,125 @@ describe('a GPU whose timer reads about one refresh interval whatever it draws',
     }
     expect(withPace).toEqual(unmeasured)
     expect(withPace.scale).toBeCloseTo(MIN_SCALE)
+  })
+})
+
+describe('a start that read too low on a GPU that keeps its frames on time', () => {
+  const window = (p75: number, pace: number): Window => ({ p75, budget: BUDGET, timed: true, pace })
+  const at = (cost: number, scale: number): number => cost * (1 - PIXEL_SHARE + PIXEL_SHARE * scale * scale)
+
+  it('steps back up to scale 1 when the timer reads over the budget and the frames come on time', () => {
+    // 15 windows are half a minute; the timer reads 24 to 28 ms against a budget of 16.67
+    let s = initialScaleState(0.9)
+    for (let w = 0; w < 15; w++) s = stepScale(s, window(24 + (w % 3) * 2, 1))
+    expect(s.scale).toBe(1)
+  })
+
+  it('leaves a timer that reads within the budget as it was', () => {
+    // one refresh interval on time may be a GPU at its limit: only a reading the pace has shown wrong is set aside
+    const withPace = run(initialScaleState(0.9), window(BUDGET, 1), 60)
+    const unmeasured = run(initialScaleState(0.9), gpu(BUDGET), 60)
+    expect(withPace).toEqual(unmeasured)
+    expect(withPace.scale).toBeCloseTo(0.9)
+  })
+
+  it('stays at scale 1 after the step up', () => {
+    const s = run(initialScaleState(0.9), window(26, 1), 75)
+    expect(s.scale).toBe(1)
+  })
+
+  it('does not try scale 1 when the timer shows it is too slow there', () => {
+    // the cost at scale 1 is 1.3 budgets, so frames come late there and on time one step lower
+    let s = initialScaleState(0.9)
+    let tries = 0
+    for (let w = 0; w < 150; w++) {
+      const cost = at(BUDGET * 1.3, s.scale)
+      const next = stepScale(s, window(cost, Math.max(1, cost / BUDGET)))
+      if (next.scale > s.scale) tries++
+      s = next
+    }
+    expect(tries).toBe(0)
+    expect(s.scale).toBeCloseTo(0.9)
+  })
+
+  it('leaves a timer without a measured pace as it was', () => {
+    const s = run(initialScaleState(0.9), gpu(BUDGET), 60)
+    expect(s.scale).toBeCloseTo(0.9)
+  })
+})
+
+describe('a page that stays slow at the step it keeps trying', () => {
+  // a quarter of the frame is fixed; the cost lands just over the budget one step above the lowest scale, just under it there, and every other window reads 3% cheaper
+  const COST = 36.49
+  const slowPage = (scale: number, window: number): Window => ({
+    p75: COST * (0.25 + 0.75 * scale * scale) * (window % 2 === 0 ? 1.03 : 0.97),
+    budget: BUDGET,
+    timed: false,
+  })
+
+  it('records the step up that failed one window late, and holds off', () => {
+    let s = run(initialScaleState(STEP), gaps(BUDGET), 1 + GOOD_TO_STEP_UP)
+    expect(s.scale).toBe(1)
+    // two windows inside the budget after the step up
+    s = run(s, gaps(BUDGET * 1.05), 2)
+    // the step up fails only now
+    s = stepScale(s, gaps(BUDGET * 1.4))
+    expect(s.scale).toBeCloseTo(STEP)
+    expect(s.failedAt).toBe(1)
+    expect(s.wait).toBe(FIRST_BACKOFF)
+  })
+
+  it('settles instead of moving between the two lowest scales', () => {
+    let s = initialScaleState(1)
+    let climbs = 0
+    for (let w = 0; w < 200; w++) {
+      const before = s.scale
+      s = stepScale(s, slowPage(s.scale, w))
+      if (w >= 60 && s.scale > before) climbs++
+    }
+    expect(s.scale).toBeCloseTo(MIN_SCALE)
+    expect(climbs).toBeLessThanOrEqual(2)
+  })
+})
+
+describe('a page that holds its scale and then loses one window', () => {
+  // a tab switch or a collection pause: one window far over the budget, with frames well inside it before and after
+  const fine = gaps(BUDGET * 0.8)
+  const stall = gaps(BUDGET * 3)
+
+  const backAtFull = (state: ScaleState): { state: ScaleState; windows: number } => {
+    let s = stepScale(state, stall)
+    let windows = 0
+    while (s.scale < 1 && windows < 300) {
+      s = stepScale(s, fine)
+      windows++
+    }
+    return { state: s, windows }
+  }
+
+  it('costs the same after each stall, not longer every time', () => {
+    let s = run(initialScaleState(1), fine, 40)
+    const costs: number[] = []
+    for (let stalls = 0; stalls < 4; stalls++) {
+      const back = backAtFull(s)
+      costs.push(back.windows)
+      s = run(back.state, fine, 30)
+    }
+    expect(new Set(costs).size).toBe(1)
+    expect(s.backoff).toBe(FIRST_BACKOFF)
+  })
+
+  it('leaves the wait of a step up that failed growing as before', () => {
+    // the page is too slow at full resolution and fine one step below, so the scale it falls from never held
+    let s = initialScaleState(STEP)
+    const tries: number[] = []
+    for (let w = 0; w < 400; w++) {
+      const before = s.scale
+      s = stepScale(s, gaps(s.scale >= 1 ? BUDGET * 1.4 : BUDGET))
+      if (s.scale > before) tries.push(w)
+    }
+    const between = tries.slice(1).map((t, i) => t - tries[i]!)
+    for (let i = 1; i < between.length; i++) expect(between[i]!).toBeGreaterThanOrEqual(between[i - 1]!)
+    expect(s.backoff).toBeGreaterThan(FIRST_BACKOFF)
   })
 })
