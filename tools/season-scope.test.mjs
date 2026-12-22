@@ -160,6 +160,17 @@ describe('checkScope', { timeout: 30_000 }, () => {
     expect(checkScope({ cwd: clone, season: 'halloween' })).toEqual([expect.stringMatching(/^src\/realm\/season.ts: outside/)])
   })
 
+  it('reads a branch that conflicts with main as merged, both sides kept', () => {
+    const clone = seasonBranch()
+    commit(clone, { 'src/realm/seasons/halloween/index.ts': 'dress, the season way\n' }, 'dress')
+    git(clone, 'checkout', '--quiet', 'main')
+    commit(clone, { 'src/realm/seasons/halloween/index.ts': 'dress, the main way\n' }, 'dress on main')
+    git(clone, 'push', '--quiet', 'origin', 'main')
+    git(clone, 'fetch', '--quiet', 'origin')
+    git(clone, 'checkout', '--quiet', 'halloween')
+    expect(checkScope({ cwd: clone, season: 'halloween' })).toEqual([])
+  })
+
   it('says so when the base or the history is missing', () => {
     const clone = seasonBranch()
     expect(() => checkScope({ cwd: clone, season: 'halloween', base: 'origin/nothing' })).toThrow(/origin\/nothing is not a commit/)
@@ -178,6 +189,7 @@ describe('seasonOf', () => {
     expect(seasonOf({ GITHUB_ACTIONS: 'true', GITHUB_EVENT_NAME: 'pull_request', GITHUB_REF_NAME: '3/merge', GITHUB_HEAD_REF: 'christmas', GITHUB_BASE_REF: 'main' }, 'x')).toBe('christmas')
     expect(seasonOf({ GITHUB_ACTIONS: 'true', GITHUB_EVENT_NAME: 'pull_request', GITHUB_REF_NAME: '3/merge', GITHUB_HEAD_REF: 'fix', GITHUB_BASE_REF: 'halloween' }, 'x')).toBe('halloween')
     expect(seasonOf({ GITHUB_ACTIONS: 'true', GITHUB_EVENT_NAME: 'pull_request', GITHUB_REF_NAME: '3/merge', GITHUB_HEAD_REF: 'fix', GITHUB_BASE_REF: 'main' }, 'x')).toBeNull()
+    expect(seasonOf({ GITHUB_ACTIONS: 'true', GITHUB_EVENT_NAME: 'pull_request', GITHUB_REF_NAME: '3/merge', GITHUB_HEAD_REF: 'halloween', GITHUB_BASE_REF: 'christmas' }, 'x')).toBe('halloween')
     expect(seasonOf({}, 'spring')).toBe('spring')
     expect(seasonOf({}, 'main')).toBeNull()
   })
