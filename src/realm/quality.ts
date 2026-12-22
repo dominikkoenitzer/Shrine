@@ -104,7 +104,8 @@ export function stepScale(state: ScaleState, w: Window): ScaleState {
   const wait = Math.max(0, state.wait - 1)
   // a GPU that paces itself to the screen reads about one refresh interval whatever it draws: its time counts as slow only when the frames came late as well
   const late = w.pace === undefined || w.pace > SLOW_RATIO
-  if (w.p75 > w.budget * SLOW_RATIO && (!w.timed || late)) {
+  const over = w.p75 > w.budget * SLOW_RATIO
+  if (over && (!w.timed || late)) {
     if (state.scale <= MIN_SCALE) return { ...state, good: 0, wait, probing: false }
     // with the GPU's own time the right scale can be computed; frame gaps
     // only say "too slow": one step, or two when far over
@@ -126,7 +127,8 @@ export function stepScale(state: ScaleState, w: Window): ScaleState {
   if (state.scale >= 1) return { ...state, good: 0, wait, probing: false }
   // one step up draws 1 / 0.81 as many pixels: with the GPU's time the cost
   // there must still fit; frame gaps cannot show room, only that frames keep up
-  const roomy = w.timed ? w.p75 * (1 - PIXEL_SHARE + PIXEL_SHARE / (STEP * STEP)) < w.budget * ROOM_RATIO : w.p75 <= w.budget * SLOW_RATIO
+  // a timer that read slow while the frames came on time cannot show room either: frames that keep up count, as they do without a timer
+  const roomy = over || (w.timed ? w.p75 * (1 - PIXEL_SHARE + PIXEL_SHARE / (STEP * STEP)) < w.budget * ROOM_RATIO : w.p75 <= w.budget * SLOW_RATIO)
   const good = roomy ? state.good + 1 : 0
   const next = snapScale(state.scale / STEP + 1e-9)
   const blocked = wait > 0 && next >= state.failedAt - 1e-9

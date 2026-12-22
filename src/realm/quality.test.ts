@@ -271,3 +271,48 @@ describe('a GPU whose timer reads about one refresh interval whatever it draws',
     expect(withPace.scale).toBeCloseTo(MIN_SCALE)
   })
 })
+
+describe('a start that read too low on a GPU that keeps its frames on time', () => {
+  const window = (p75: number, pace: number): Window => ({ p75, budget: BUDGET, timed: true, pace })
+  const at = (cost: number, scale: number): number => cost * (1 - PIXEL_SHARE + PIXEL_SHARE * scale * scale)
+
+  it('steps back up to scale 1 when the timer reads over the budget and the frames come on time', () => {
+    // 15 windows are half a minute; the timer reads 24 to 28 ms against a budget of 16.67
+    let s = initialScaleState(0.9)
+    for (let w = 0; w < 15; w++) s = stepScale(s, window(24 + (w % 3) * 2, 1))
+    expect(s.scale).toBe(1)
+  })
+
+  it('leaves a timer that reads within the budget as it was', () => {
+    // one refresh interval on time may be a GPU at its limit: only a reading the pace has shown wrong is set aside
+    const withPace = run(initialScaleState(0.9), window(BUDGET, 1), 60)
+    const unmeasured = run(initialScaleState(0.9), gpu(BUDGET), 60)
+    expect(withPace).toEqual(unmeasured)
+    expect(withPace.scale).toBeCloseTo(0.9)
+  })
+
+  it('stays at scale 1 after the step up', () => {
+    const s = run(initialScaleState(0.9), window(26, 1), 75)
+    expect(s.scale).toBe(1)
+    expect(s.probing).toBe(false)
+  })
+
+  it('does not try scale 1 when the timer shows it is too slow there', () => {
+    // the cost at scale 1 is 1.3 budgets, so frames come late there and on time one step lower
+    let s = initialScaleState(0.9)
+    let tries = 0
+    for (let w = 0; w < 150; w++) {
+      const cost = at(BUDGET * 1.3, s.scale)
+      const next = stepScale(s, window(cost, Math.max(1, cost / BUDGET)))
+      if (next.scale > s.scale) tries++
+      s = next
+    }
+    expect(tries).toBe(0)
+    expect(s.scale).toBeCloseTo(0.9)
+  })
+
+  it('leaves a timer without a measured pace as it was', () => {
+    const s = run(initialScaleState(0.9), gpu(BUDGET), 60)
+    expect(s.scale).toBeCloseTo(0.9)
+  })
+})
