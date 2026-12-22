@@ -635,6 +635,8 @@ export class Realm {
     }
     await this.calibrate()
     if (this.disposed) return
+    // a close view the visitor asked for meanwhile (a focused link, back) is where the eyes start
+    this.look.go((history.state as { sandoPlace?: Place } | null)?.sandoPlace ?? null, true)
     this.warming = false
     this.buildTimes.push(['warm-up', Math.round(performance.now() - t0)])
     this.buildTimes.push(['programs', this.renderer.info.programs?.length ?? 0])

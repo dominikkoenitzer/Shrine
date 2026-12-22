@@ -23,6 +23,10 @@ const fake = vi.hoisted(() => {
     dispose = vi.fn()
     setPixelRatio = vi.fn()
     setSize = vi.fn()
+    compileAsync = vi.fn(async () => {})
+    getRenderTarget = () => null
+    setRenderTarget = vi.fn()
+    info = { programs: [] }
     getContext() {
       return { getExtension: () => null }
     }
@@ -31,6 +35,13 @@ const fake = vi.hoisted(() => {
 })
 
 vi.mock('three', async (importOriginal) => ({ ...(await importOriginal<typeof import('three')>()), WebGLRenderer: fake.FakeRenderer }))
+// the sun and an empty sky are there at once; the scans never arrive
+vi.mock('./sky', async (importOriginal) => {
+  const { Object3D } = await import('three')
+  return { ...(await importOriginal<typeof import('./sky')>()), sunKnown: Promise.resolve(), buildSky: async () => ({ mesh: new Object3D(), environment: null, dispose: () => {} }) }
+})
+vi.mock('./assets', async (importOriginal) => ({ ...(await importOriginal<typeof import('./assets')>()), prefetchSets: () => {}, upgradeTextures: () => new Promise(() => {}) }))
+vi.mock('./rocks', async (importOriginal) => ({ ...(await importOriginal<typeof import('./rocks')>()), prefetchScans: () => {} }))
 
 // the session history of one tab: entries survive a reload, popstate fires on back
 function tabHistory(win: ReturnType<typeof fake.listeners>) {
@@ -97,6 +108,24 @@ describe('the close views and the browser history', () => {
     realm.visit('pond')
     win.dispatch('keydown', { key: 'Escape' })
 
+    expect(realm.place).toBe(null)
+  })
+
+  it('keeps the close view a link took the keyboard to while the garden was building', async () => {
+    const { Realm } = await import('./realm')
+    const realm = new Realm(container(), { tier: 'high', reducedMotion: true })
+    const internals = realm as unknown as { tick: () => void; pipeline: { precompile(): Promise<unknown> } }
+    vi.spyOn(internals.pipeline, 'precompile').mockResolvedValue(undefined)
+    // frames come, but none is drawn
+    vi.stubGlobal('requestAnimationFrame', (fn: () => void) => (fn === internals.tick ? 1 : setTimeout(fn, 0)))
+
+    await realm.start(async () => {
+      // the visitor tabs to a link before the garden shows
+      realm.focusLink(0)
+    })
+
+    expect(realm.place).toBe('rack')
+    win.dispatch('keydown', { key: 'Escape' })
     expect(realm.place).toBe(null)
   })
 })
