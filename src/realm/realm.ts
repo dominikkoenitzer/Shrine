@@ -413,8 +413,10 @@ export class Realm {
 
   // fly to a place, with a step in the browser's history so back returns
   visit(place: Place | null): void {
-    if (place === this.look.place) return
-    if (place && !this.look.place) history.pushState({ sandoPlace: place }, '')
+    // the warm-up shows each close view in turn; the visitor's is the history's step
+    const at = this.warming ? ((history.state as { sandoPlace?: Place } | null)?.sandoPlace ?? null) : this.look.place
+    if (place === at) return
+    if (place && !at) history.pushState({ sandoPlace: place }, '')
     else if (place) history.replaceState({ sandoPlace: place }, '')
     this.look.go(place)
   }

@@ -149,4 +149,34 @@ describe('the close views and the browser history', () => {
     await popped()
     expect(realm.place).toBe(null)
   })
+
+  // the warm-up shows each close view for a few frames; a link focused then
+  // must not take that view for the visitor's own
+  for (const shown of ['rack', 'pond', 'shrine'] as const) {
+    it(`keeps the close view a link took the keyboard to while the warm-up showed the ${shown}`, async () => {
+      const { Realm } = await import('./realm')
+      const realm = new Realm(container(), { tier: 'high', reducedMotion: true })
+      const internals = realm as unknown as { tick: () => void; pipeline: { precompile(): Promise<unknown> } }
+      vi.spyOn(internals.pipeline, 'precompile').mockResolvedValue(undefined)
+      let focused = false
+      vi.stubGlobal('requestAnimationFrame', (fn: () => void) => {
+        if (fn === internals.tick) return 1
+        if (!focused && realm.place === shown) {
+          focused = true
+          realm.focusLink(0)
+        }
+        return setTimeout(fn, 0)
+      })
+
+      await realm.start(async () => {})
+
+      expect(focused).toBe(true)
+      expect(realm.place).toBe('rack')
+      expect(tab.entries).toEqual([null, { sandoPlace: 'rack' }])
+      win.dispatch('keydown', { key: 'Escape' })
+      await popped()
+      expect(realm.place).toBe(null)
+      expect(tab.state).toBe(null)
+    })
+  }
 })
