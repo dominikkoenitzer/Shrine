@@ -47,6 +47,13 @@ describe('the lantern face on the moon', () => {
     for (const [x, y] of [[0, -0.3], [0, 0.15], [0.232, -0.014]] as const) expect(faceDistance(x, y)).toBeGreaterThan(0.08)
   })
 
+  it('cuts the nose, and leaves the bite out of the eye standing', () => {
+    expect(faceDistance(0, -0.122)).toBeLessThan(-0.05)
+    // inside the eye's triangle, just within the circle bitten from its lower edge
+    expect(triangleDistance(0.45, 0.155, FACE.eye)).toBeLessThan(0)
+    expect(faceDistance(0.45, 0.155)).toBeGreaterThan(0)
+  })
+
   it('cuts the grin with standing teeth that never close it', () => {
     for (const [a, b, c] of FACE.teeth) expect(faceDistance((a[0] + b[0] + c[0]) / 3, (a[1] + b[1] + c[1]) / 3)).toBeGreaterThan(0)
     // the cut runs on unbroken from corner to corner, a few pixels wide even on a phone
