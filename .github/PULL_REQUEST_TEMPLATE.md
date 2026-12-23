@@ -19,4 +19,4 @@
 - [ ] I ran `bun run lint` and it passes
 - [ ] I ran `bun run build` and it succeeds
 - [ ] I tested the change in the browser
-- [ ] I updated the docs (README / CLAUDE.md) if needed
+- [ ] I updated the docs (README / CONTRIBUTING / docs/) if needed

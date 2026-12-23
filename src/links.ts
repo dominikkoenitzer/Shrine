@@ -1,5 +1,5 @@
 // Every address the page links to, in the order the plaques hang on the rack.
-// This file is the one place to change when the sites move.
+// index.html, public/404.html and public/llms.txt repeat them; links.test.ts keeps them in step.
 
 export interface Link {
   name: string

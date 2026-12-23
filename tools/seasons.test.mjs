@@ -62,8 +62,13 @@ describe('readSeasons', () => {
     expect(() => readSeasons(root)).toThrow(/halloween\/calendar.json/)
   })
 
+  it('fails a calendar with a wrong date', () => {
+    const root = tree({ 'src/realm/seasons/halloween/index.ts': '', 'src/realm/seasons/halloween/calendar.json': { ...HALLOWEEN, from: [9, 31] } })
+    expect(() => readSeasons(root)).toThrow(/halloween\/calendar.json needs "from"/)
+  })
+
   it('fails a folder name that is no season name', () => {
-    for (const name of ['Halloween', 'none', 'new year', '-x', 'x.y']) {
+    for (const name of ['Halloween', 'none', 'new year', '-x', 'x.y', '1x']) {
       const root = tree({ [`src/realm/seasons/${name}/index.ts`]: '', [`src/realm/seasons/${name}/calendar.json`]: HALLOWEEN })
       expect(() => readSeasons(root), name).toThrow(/folder name/)
     }
