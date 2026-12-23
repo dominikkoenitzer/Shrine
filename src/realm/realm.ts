@@ -4,11 +4,11 @@ import { buildSky, sunKnown, type SkyResult } from './sky'
 import { prefetchScans } from './rocks'
 import { realmUniforms, SUN_DIRECTION } from './atmosphere'
 import { prefetchSets, setMaxAnisotropy, setUploader, upgradeTextures } from './assets'
-import { Look, PORTRAIT_TURN, heading, type Place } from './look'
+import { Look, PLACES, PORTRAIT_TURN, heading, type Place } from './look'
 import { pondSdf, POND_LEVEL } from './layout'
 import { Ambience } from './ambience'
 import { FrameTimer, GpuTimer } from './gpuTimer'
-import { MIN_SCALE, WINDOW_SECONDS, initialScale, initialScaleState, percentile, stepScale, type ScaleState } from './quality'
+import { MIN_SCALE, WINDOW_SECONDS, initialScale, initialScaleState, percentile, stepScale, type ScaleState, type Window } from './quality'
 import { dress } from './season'
 import type { Frame, Interactive, RealmPart, Tier } from './types'
 
@@ -136,7 +136,10 @@ export class Realm {
   // per frame: the GPU's time where there is a timer, else the cost of every fourth frame
   private costs: number[] = []
   private windowStart = 0
-  private lastWindow = { p75: 0, budget: 0, timed: false }
+  private lastWindow: Window = { p75: 0, budget: 0, timed: false }
+  // each frame's gap over the gap the frame cap gave it, for the open window
+  private paces: number[] = []
+  private interval = 1000 / MAX_FPS
   private calibration = { ms: 0, scale: 1 }
   private calibrating: number[] | null = null
   private drawStart = 0
@@ -249,6 +252,8 @@ export class Realm {
     this.look = new Look(this.reduced)
     window.addEventListener('keydown', this.onKey)
     window.addEventListener('popstate', this.onPopState)
+    // a reload in a close view keeps its history step, but the page opens on the path
+    if ((history.state as { sandoPlace?: string } | null)?.sandoPlace) history.replaceState(null, '')
 
     const el = this.renderer.domElement
     el.addEventListener('pointermove', this.onPointerMove)
@@ -411,8 +416,10 @@ export class Realm {
 
   // fly to a place, with a step in the browser's history so back returns
   visit(place: Place | null): void {
-    if (place === this.look.place) return
-    if (place && !this.look.place) history.pushState({ sandoPlace: place }, '')
+    // the warm-up shows each close view in turn; the visitor's is the history's step
+    const at = this.warming ? this.keptPlace() : this.look.place
+    if (place === at) return
+    if (place && !at) history.pushState({ sandoPlace: place }, '')
     else if (place) history.replaceState({ sandoPlace: place }, '')
     this.look.go(place)
   }
@@ -422,9 +429,14 @@ export class Realm {
     else this.look.go(null)
   }
 
+  // the close view the current history step names; any other state is the path
+  private keptPlace(): Place | null {
+    const place = (history.state as { sandoPlace?: unknown } | null)?.sandoPlace
+    return typeof place === 'string' && Object.hasOwn(PLACES, place) ? (place as Place) : null
+  }
+
   private onPopState = () => {
-    const place = (history.state as { sandoPlace?: Place } | null)?.sandoPlace ?? null
-    this.look.go(place)
+    this.look.go(this.keptPlace())
   }
 
   private onKey = (e: KeyboardEvent) => {
@@ -633,6 +645,8 @@ export class Realm {
     }
     await this.calibrate()
     if (this.disposed) return
+    // a close view the visitor asked for meanwhile (a focused link, back) is where the eyes start
+    this.look.go(this.keptPlace(), true)
     this.warming = false
     this.buildTimes.push(['warm-up', Math.round(performance.now() - t0)])
     this.buildTimes.push(['programs', this.renderer.info.programs?.length ?? 0])
@@ -817,6 +831,7 @@ export class Realm {
       const interval = 1000 / (this.calm ? CALM_FPS : MAX_FPS)
       if (now - this.lastDraw < interval - 1.5) return
       this.lastDraw = Math.max(this.lastDraw + interval, now - interval)
+      this.interval = interval
     }
     this.clock.update()
     const raw = this.clock.getDelta()
@@ -966,6 +981,7 @@ export class Realm {
     this.frameTimes.push(raw * 1000)
     if (this.frameTimes.length > 240) this.frameTimes.shift()
     if (!this.ready || UNCAPPED) return
+    this.paces.push((raw * 1000) / this.interval)
     const source = this.costSource
     // fenced frames add their own cost as they are drawn
     if (source === 'timer') this.frameTimer!.collect(this.costs)
@@ -979,12 +995,14 @@ export class Realm {
     this.windowStart = now
     const costs = this.costs
     const calm = this.windowCalm
+    const pace = this.paces.reduce((sum, p) => sum + p, 0) / this.paces.length
     this.costs = []
+    this.paces = []
     this.windowCalm = false
     if (calm) return
     const budget = this.frameBudget(timed)
     const p75 = percentile(costs, 0.75)
-    this.lastWindow = { p75: Math.round(p75 * 100) / 100, budget: Math.round(budget * 100) / 100, timed }
+    this.lastWindow = { p75: Math.round(p75 * 100) / 100, budget: Math.round(budget * 100) / 100, timed, pace: Math.round(pace * 100) / 100 }
     const next = stepScale(this.quality, this.lastWindow)
     // still far too slow at the lowest scale in the first half minute: this
     // device should not be asked to carry the scene at all
@@ -1009,6 +1027,8 @@ export class Realm {
     for (const type of ['pointermove', 'pointerdown', 'wheel', 'keydown', 'touchstart']) window.removeEventListener(type, this.onInput)
     window.removeEventListener('keydown', this.onKey)
     window.removeEventListener('popstate', this.onPopState)
+    // a close view's step in history goes with the scene, or the next back would do nothing
+    if ((history.state as { sandoPlace?: string } | null)?.sandoPlace) history.back()
     this.ambience.dispose()
     setUploader(null)
     const el = this.renderer.domElement

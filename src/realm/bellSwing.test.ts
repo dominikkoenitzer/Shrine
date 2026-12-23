@@ -129,3 +129,73 @@ describe('bell swing', () => {
     expect(Math.abs(swing.rope)).toBeLessThanOrEqual(0.5)
   })
 })
+
+describe('bell swing, by the numbers', () => {
+  const strikes = (swing: BellSwing, seconds: number, dt = 1 / 30) => {
+    const out: number[] = []
+    for (let i = 0; i < seconds / dt; i += 1) {
+      swing.step(dt)
+      const level = swing.takeStrike()
+      if (level > 0) out.push(level)
+    }
+    return out
+  }
+
+  it('takes a pull past the end of its range as the full pull', () => {
+    const full = new BellSwing()
+    full.ring(1)
+    const over = new BellSwing()
+    over.ring(3)
+    expect(run(over, 2)).toEqual(run(full, 2))
+  })
+
+  it('hands each strike over once', () => {
+    const swing = new BellSwing()
+    swing.ring(1)
+    let level = 0
+    for (let i = 0; i < 90 && level === 0; i += 1) {
+      swing.step(1 / 30)
+      level = swing.takeStrike()
+    }
+    expect(level).toBeGreaterThan(0)
+    expect(swing.takeStrike()).toBe(0)
+  })
+
+  it('strikes loudly for a full pull, then softer as it dies away', () => {
+    const swing = new BellSwing()
+    swing.ring(1)
+    const heard = strikes(swing, 5)
+    expect(heard[0]).toBeGreaterThan(0.4)
+    expect(heard.length).toBeGreaterThan(2)
+    for (let i = 1; i < heard.length; i += 1) expect(heard[i]!).toBeLessThan(heard[i - 1]!)
+  })
+
+  it('never strikes louder than the loudest blow, pulled in time with the bell', () => {
+    const swing = new BellSwing()
+    let loudest = 0
+    let side = 1
+    for (let i = 0; i < 600; i += 1) {
+      if (i % 22 === 0) {
+        swing.ring(side)
+        side = -side
+      }
+      swing.step(1 / 60)
+      loudest = Math.max(loudest, swing.takeStrike())
+    }
+    expect(loudest).toBeGreaterThan(0.5)
+    expect(loudest).toBeLessThanOrEqual(1)
+  })
+
+  it('moves the same at 20 frames a second as at 120', () => {
+    const at = (dt: number) => {
+      const swing = new BellSwing()
+      swing.ring(1)
+      for (let i = 0; i < Math.round(1 / dt); i += 1) swing.step(dt)
+      return [swing.rope, swing.bell]
+    }
+    const slow = at(1 / 20)
+    const fast = at(1 / 120)
+    expect(slow[0]).toBeCloseTo(fast[0]!, 4)
+    expect(slow[1]).toBeCloseTo(fast[1]!, 4)
+  })
+})

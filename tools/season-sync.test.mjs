@@ -99,6 +99,44 @@ describe('syncSeasons', { timeout: 30_000 }, () => {
     expect(tip(remote, 'halloween')).toBe(raced)
   })
 
+  it('never overwrites a push that came in after the fetch, before the push began', () => {
+    const { remote, clone } = setUp()
+    commit(clone, { 'src/realm/pond.ts': 'pond, fixed\n' }, 'fix')
+    git(clone, 'push', '--quiet', 'origin', 'main')
+    const theirs = other(remote)
+    git(theirs, 'checkout', '--quiet', 'halloween')
+    const raced = commit(theirs, { 'src/realm/seasons/halloween/late.ts': 'late\n' }, 'late')
+    // the push lands while the sync merges, so the remote already shows it when the sync's push starts
+    const to = theirs.replace(/\\/g, '/')
+    write(clone, '.git/hooks/post-merge', `#!/bin/sh\nunset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE\ngit -C "${to}" push --quiet origin halloween\n`, 0o755)
+    const results = syncSeasons({ cwd: clone, branches: ['halloween'] })
+    expect(results[0].status).toBe('failed')
+    expect(tip(remote, 'halloween')).toBe(raced)
+  })
+
+  it('reports a merge that fails without a conflict as failed, with the reason', () => {
+    const { remote, clone } = setUp()
+    commit(clone, { 'src/realm/pond.ts': 'pond, fixed\n' }, 'fix')
+    git(clone, 'push', '--quiet', 'origin', 'main')
+    const before = tip(remote, 'halloween')
+    write(clone, '.git/hooks/pre-merge-commit', '#!/bin/sh\necho stopped by a hook >&2\nexit 1\n', 0o755)
+    const [result] = syncSeasons({ cwd: clone, branches: ['halloween'] })
+    expect(result.status).toBe('failed')
+    expect(result.reason).toMatch(/stopped by a hook/)
+    expect(tip(remote, 'halloween')).toBe(before)
+    expect(git(clone, 'status', '--porcelain')).toBe('')
+  })
+
+  it('goes back to a detached start', () => {
+    const { clone } = setUp()
+    commit(clone, { 'src/realm/pond.ts': 'pond, fixed\n' }, 'fix')
+    git(clone, 'push', '--quiet', 'origin', 'main')
+    const start = tip(clone, 'HEAD')
+    git(clone, 'checkout', '--quiet', '--detach')
+    expect(syncSeasons({ cwd: clone, branches: ['halloween'] })[0].status).toBe('merged')
+    expect(tip(clone, 'HEAD')).toBe(start)
+  })
+
   it('refuses a checkout with changes', () => {
     const { clone } = setUp()
     write(clone, 'src/realm/pond.ts', 'pond, local\n')

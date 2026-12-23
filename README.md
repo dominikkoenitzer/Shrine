@@ -73,7 +73,7 @@ The dev server runs on **http://localhost:1000** and is reachable from other dev
 | Script            | What it does                                                         |
 | ----------------- | -------------------------------------------------------------------- |
 | `bun run dev`     | Vite dev server on port 1000, exposed on the network.                |
-| `bun run build`   | Type-check all project references (`tsc -b`), then build to `dist/`. |
+| `bun run build`   | Type-check (`tsc -b`), build to `dist/`, check the CSP script hash.  |
 | `bun run lint`    | ESLint over the repository.                                          |
 | `bun run test`    | Vitest unit tests (`test:watch` re-runs on change).                  |
 | `bun run preview` | Serve the built `dist/` locally.                                     |

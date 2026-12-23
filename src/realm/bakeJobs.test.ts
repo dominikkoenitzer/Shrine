@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import * as THREE from 'three'
-import { JOBS, cherryOpts, packGeometry, transferables, unpackGeometry, unpackTree, type JobName } from './bakeJobs'
-import { cherryShape } from './trees'
+import { JOBS, cherryOpts, packGeometry, transferables, unpackGeometry, unpackGrove, unpackTree, type JobName } from './bakeJobs'
+import { cherryShape, groveShape } from './trees'
 
 // the jobs that need no canvas; the painted atlases are checked in a browser
 const PLAIN: JobName[] = ['cherry', 'maples', 'grove', 'grass', 'far', 'noise']
@@ -46,8 +46,14 @@ describe('background jobs', () => {
     expect(list).toEqual([buffer])
   })
 
+  it('finds buffers inside lists', () => {
+    const inner = new Float32Array(2)
+    expect(transferables([[inner]])).toEqual([inner.buffer])
+  })
+
   it('rebuilds a geometry with the same arrays, index, bounds and groups', () => {
     const g = new THREE.BoxGeometry(1, 2, 3, 2, 2, 2)
+    g.setAttribute('color', new THREE.BufferAttribute(new Uint8Array(g.getAttribute('position').count * 3), 3, true))
     g.computeBoundingSphere()
     g.computeBoundingBox()
     const back = unpackGeometry(structuredClone(packGeometry(g)))
@@ -55,6 +61,7 @@ describe('background jobs', () => {
       const a = g.getAttribute(name) as THREE.BufferAttribute
       const b = back.getAttribute(name) as THREE.BufferAttribute
       expect(b.itemSize).toBe(a.itemSize)
+      expect(b.normalized).toBe(a.normalized)
       expect(b.array.constructor).toBe(a.array.constructor)
       expect(bytes(b.array as ArrayBufferView)).toEqual(bytes(a.array as ArrayBufferView))
     }
@@ -74,5 +81,12 @@ describe('background jobs', () => {
       }
       expect(there[part].boundingSphere).toEqual(here[part].boundingSphere)
     }
+  })
+
+  it('brings the grove back with its rope', () => {
+    const page = groveShape('phone')
+    const back = unpackGrove(structuredClone(JOBS.grove('phone')))
+    expect(page.rope).not.toBeNull()
+    expect(bytes(back.rope!.getAttribute('position').array as ArrayBufferView)).toEqual(bytes(page.rope!.getAttribute('position').array as ArrayBufferView))
   })
 })

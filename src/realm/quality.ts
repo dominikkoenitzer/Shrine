@@ -40,12 +40,10 @@ export interface ScaleState {
   good: number
   /** windows left before the next decision */
   settle: number
-  /** the scale a step up last failed at, and how long to stay below it */
+  /** the scale the last step down came from, and how long to stay below it */
   failedAt: number
   backoff: number
   wait: number
-  /** the last step was an upward try, still on probation */
-  probing: boolean
 }
 
 export const initialScaleState = (scale = 1): ScaleState => ({
@@ -55,7 +53,6 @@ export const initialScaleState = (scale = 1): ScaleState => ({
   failedAt: Infinity,
   backoff: FIRST_BACKOFF,
   wait: 0,
-  probing: false,
 })
 
 /** The nearest step at or below `s`, within [MIN_SCALE, 1]. */
@@ -89,6 +86,8 @@ export interface Window {
   budget: number
   /** the cost is the GPU's own (timer query), not the time between frames */
   timed: boolean
+  /** the mean time between the window's frames over what the frame cap gives them: 1 is on time. Absent where it was not measured. */
+  pace?: number
 }
 
 /**
@@ -100,35 +99,40 @@ export interface Window {
 export function stepScale(state: ScaleState, w: Window): ScaleState {
   if (state.settle > 0) return { ...state, settle: state.settle - 1 }
   const wait = Math.max(0, state.wait - 1)
-  if (w.p75 > w.budget * SLOW_RATIO) {
-    if (state.scale <= MIN_SCALE) return { ...state, good: 0, wait, probing: false }
+  // a GPU that paces itself to the screen reads about one refresh interval whatever it draws: its time counts as slow only when the frames came late as well
+  const late = w.pace === undefined || w.pace > SLOW_RATIO
+  const over = w.p75 > w.budget * SLOW_RATIO
+  if (over && (!w.timed || late)) {
+    if (state.scale <= MIN_SCALE) return { ...state, good: 0, wait }
     // with the GPU's own time the right scale can be computed; frame gaps
     // only say "too slow": one step, or two when far over
     const target = w.timed
       ? Math.min(state.scale * STEP, snapScale(state.scale * Math.sqrt((w.budget * 0.85) / w.p75)))
       : state.scale * (w.p75 > w.budget * 2 ? STEP * STEP : STEP)
     const scale = Math.max(MIN_SCALE, snapScale(target + 1e-9))
-    const failed = state.probing
+    // a scale that kept its frames for a full run of windows has held: one slow window there is a hiccup, not a step up that was wrong, so the wait starts over instead of growing
+    const held = state.good >= GOOD_TO_STEP_UP
+    // a step up can read well for a window and only fail on the next: the scale a window fell from counts as too high either way
     return {
       scale,
       good: 0,
       settle: SETTLE_WINDOWS,
-      failedAt: failed ? state.scale : state.failedAt,
-      backoff: failed ? Math.min(MAX_BACKOFF, state.backoff * 2) : state.backoff,
-      wait: failed ? state.backoff : wait,
-      probing: false,
+      failedAt: state.scale,
+      backoff: held ? FIRST_BACKOFF : Math.min(MAX_BACKOFF, state.backoff * 2),
+      wait: held ? 0 : state.backoff,
     }
   }
-  if (state.scale >= 1) return { ...state, good: 0, wait, probing: false }
+  // at the tier's own resolution there is nothing to step up to, but the count still says how long this scale has held
+  if (state.scale >= 1) return { ...state, good: state.good + 1, wait }
   // one step up draws 1 / 0.81 as many pixels: with the GPU's time the cost
   // there must still fit; frame gaps cannot show room, only that frames keep up
-  const roomy = w.timed ? w.p75 * (1 - PIXEL_SHARE + PIXEL_SHARE / (STEP * STEP)) < w.budget * ROOM_RATIO : w.p75 <= w.budget * SLOW_RATIO
+  // a timer that read slow while the frames came on time cannot show room either: frames that keep up count, as they do without a timer
+  const roomy = over || (w.timed ? w.p75 * (1 - PIXEL_SHARE + PIXEL_SHARE / (STEP * STEP)) < w.budget * ROOM_RATIO : w.p75 <= w.budget * SLOW_RATIO)
   const good = roomy ? state.good + 1 : 0
   const next = snapScale(state.scale / STEP + 1e-9)
   const blocked = wait > 0 && next >= state.failedAt - 1e-9
   if (good >= GOOD_TO_STEP_UP && !blocked) {
-    return { ...state, scale: next, good: 0, settle: SETTLE_WINDOWS, wait, probing: true }
+    return { ...state, scale: next, good: 0, settle: SETTLE_WINDOWS, wait }
   }
-  // a step that held for a full window is no longer on probation
-  return { ...state, good, wait, probing: false }
+  return { ...state, good, wait }
 }
