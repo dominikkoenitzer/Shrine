@@ -56,7 +56,7 @@ const NOISE_SIZE = 64
 // the clouds actually meet (terrain, the island rock, buildings, the far
 // islands). Instanced and transparent things are left to the main pass's
 // depth test, so the copy compiles one program instead of one per material.
-const DEPTH_LAYER = 29
+export const DEPTH_LAYER = 29
 const DEPTH_MIN_RADIUS = 4
 // how much wider than the screen the cloud trace sees, so the frame after a
 // trace can still be drawn from it while the head turns

@@ -3,7 +3,7 @@ import type { Tier } from './types'
 
 // Scanned materials live in public/realm/tex/<name>/ as diff, nor (OpenGL
 // convention) and arm (ambient occlusion, roughness, metalness in r, g, b),
-// at 1k, at 2k for the sets seen close up, and relief and roughness at 512
+// at 1k, at 2k on ultra for the sets seen close up, and relief and roughness at 512
 // for phones. Sources are in CREDITS.md.
 
 export interface PbrSet {
@@ -112,7 +112,8 @@ function load(url: string, color: boolean, rank: number): Promise<THREE.Texture>
   return p
 }
 
-// sets seen at arm's length get 2k on desktops; ground cover, cliffs and far
+// sets seen at arm's length get 2k on the ultra tier alone, since they take
+// some 430 MB more graphics memory; ground cover, cliffs and far
 // bark never come close enough to need it
 const CLOSE_UP = new Set(['stone', 'wall', 'cedar_planks', 'painted_wood', 'wood_aged', 'plaster', 'copper', 'gravel', 'sakura_bark'])
 
@@ -122,7 +123,7 @@ const CLOSE_UP = new Set(['stone', 'wall', 'cedar_planks', 'painted_wood', 'wood
 let firstPass = true
 
 export function texSize(tier: Tier, name: string): '1k' | '2k' {
-  return tier !== 'phone' && CLOSE_UP.has(name) && !firstPass ? '2k' : '1k'
+  return tier === 'ultra' && CLOSE_UP.has(name) && !firstPass ? '2k' : '1k'
 }
 
 // every scanned set the island asks for, requested together at the start so
@@ -147,7 +148,7 @@ const UPGRADE_FIRST = ['gravel', 'stone']
 // of between(), so each gets its own frame.
 export async function upgradeTextures(tier: Tier, between: () => Promise<void>): Promise<void> {
   firstPass = false
-  if (tier === 'phone') return
+  if (tier !== 'ultra') return
   const rank = (url: string) => {
     const i = UPGRADE_FIRST.findIndex((n) => url.includes(`/tex/${n}/`))
     return i < 0 ? UPGRADE_FIRST.length : i
@@ -165,7 +166,9 @@ export async function upgradeTextures(tier: Tier, between: () => Promise<void>):
     await between()
     const old = tex.source.data as { close?: () => void }
     tex.source.data = big
-    tex.source.needsUpdate = true
+    // the 1k storage cannot take the 2k image: freed, the next use allocates and uploads anew
+    tex.dispose()
+    tex.needsUpdate = true
     old.close?.()
   }
 }

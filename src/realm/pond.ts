@@ -1106,7 +1106,6 @@ if (fin > 0.5) roughnessFactor = 0.45;`,
 
   update(frame: Frame): void {
     this.time = frame.t
-    this.dropCount = 0
     // the pointer leaves a soft ring where it moves over the water
     if (this.hasPointer && pondSdf(this.pointer.x, this.pointer.z) < -0.1) {
       this.pointerTravel += this.hadPointer ? Math.min(0.5, this.pointer.distanceTo(this.lastPointer)) : 0
@@ -1144,6 +1143,8 @@ if (fin > 0.5) roughnessFactor = 0.45;`,
       // drops land once
       if (s === 0) for (let i = 0; i < MAX_DROPS; i++) this.drops[i]!.w = 0
     }
+    // cleared once drawn, not at the frame's start: a click lands between frames
+    this.dropCount = 0
     this.waterMaterial.uniforms.uSim!.value = this.simA.texture
 
     // the koi from above and the reflection only show on the water: with the

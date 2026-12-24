@@ -136,7 +136,8 @@ export default function Sando() {
         await realm.start(buildIsland)
       } catch (err) {
         console.error(err)
-        realmRef.current = null
+        // a scene built again since then keeps its own reference
+        if (realmRef.current === realm) realmRef.current = null
         if (!cancelled) setNoScene(true)
       }
     })()

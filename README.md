@@ -42,7 +42,7 @@ Everything you see is built when the page loads, from code and a handful of publ
 - **Garden.** The ground blends soil, gravel, moss and pebbles. Grass, cherry, maples and cedars, the shrine, the torii, lanterns, the stone wall and the plaque rack are all generated in code. The rocks are scanned models.
 - **Water.** The pond reflects the garden, ripples where you click, and holds a few koi.
 - **Sky.** The cloud sea below is raymarched at half resolution and composed back depth-aware, with distant islands and ranges in the haze.
-- **Fast first view.** A picture of the start view shows within a fraction of a second while the scene builds, then crossfades into the live garden. Textures arrive at 1k first and sharpen to 2k once the garden is showing.
+- **Fast first view.** A picture of the start view shows within a fraction of a second while the scene builds, then crossfades into the live garden. Textures arrive at 1k first; on a strong graphics card the close ones sharpen to 2k once the garden is showing.
 - **Adaptive quality.** Three tiers (strong desktop, ordinary laptop, phone). A frame-time stepper lowers resolution and effects when a device struggles. Frames are capped at 60, 30 when nothing moves, and none when the tab is hidden. A device that cannot carry the scene gets a still picture with the same links.
 
 ## Tech stack
