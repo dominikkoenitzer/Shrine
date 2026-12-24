@@ -23,6 +23,7 @@ import { loadPbr, type PbrSet } from './assets'
 import { LAWN_FLOOR_TINT } from './grass'
 import { realmUniforms } from './atmosphere'
 import { RIM_DROP, topGrid } from './surface'
+import { DEPTH_LAYER } from './skyscape'
 import type { RealmPart, Tier } from './types'
 
 // The island itself: a ground surface that follows layout.groundHeight out to
@@ -857,6 +858,9 @@ export class Terrain implements RealmPart {
     // far side of the rock casts instead
     underMat.shadowSide = THREE.BackSide
 
+    // their patches move no vertex, so the cloud depth copy takes them: the clouds stop at the rock
+    top.layers.enable(DEPTH_LAYER)
+    under.layers.enable(DEPTH_LAYER)
     this.object.add(top, under)
     this.geometries.push(topGeo, underGeo)
     this.materials.push(topMat, underMat)
