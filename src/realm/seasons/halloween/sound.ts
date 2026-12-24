@@ -112,12 +112,15 @@ class NightSound implements AmbienceDress {
     g.gain.setValueAtTime(0, start)
     g.gain.linearRampToValueAtTime(peak * 0.6, start + 0.7)
     const surges = ghost ? 3 : 2
+    let rolled = start
     for (let i = 0; i < surges; i++) {
       const at = start + 0.9 + (i * length * 0.45) / surges + Math.random() * 0.4
       g.gain.linearRampToValueAtTime(peak * (1 - i * 0.22), at)
       g.gain.linearRampToValueAtTime(peak * (0.45 - i * 0.08), at + 0.9)
+      rolled = at + 0.9
     }
-    g.gain.setTargetAtTime(0, start + length * 0.6, length * 0.16)
+    // a ramp after the fade would replace it and hold the roll until it is cut off
+    g.gain.setTargetAtTime(0, Math.max(start + length * 0.6, rolled), length * 0.16)
     src.connect(lp).connect(pan).connect(g).connect(this.out)
     src.start(start, Math.random() * (this.rumble.duration - length - 1))
     src.stop(start + length + 2)
