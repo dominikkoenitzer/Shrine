@@ -2441,7 +2441,8 @@ export class Petals implements RealmPart {
       }
 
       // fade in after a spawn and out after resting
-      const fin = Math.min(1, this.age[i]! / 0.8)
+      // without motion a petal never ages: one spawned then shows at once rather than never
+      const fin = frame.motion > 0 ? Math.min(1, this.age[i]! / 0.8) : 1
       const fout = 1 - Math.max(0, Math.min(1, (this.rest[i]! - restLimit) / 1.2))
       // a petal brushing the lens would fill the screen as a blur; it shrinks away first
       const camDist = this.camLocal.length()
