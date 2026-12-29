@@ -57,6 +57,15 @@ export function syncSeasons({ cwd = process.cwd(), remote = 'origin', main = 'ma
         continue
       }
       const after = must(cwd, ['rev-parse', 'HEAD']).trim()
+      // main never changes a season's own folders in its branch: a season taken out by a revert keeps its work there
+      const changed = run(cwd, ['diff', '--name-only', '-z', before, after, '--', `src/realm/seasons/${branch}`, `public/realm/seasons/${branch}`])
+      const own = changed.out.split('\0').filter(Boolean)
+      if (!changed.ok || own.length) {
+        must(cwd, ['reset', '--quiet', '--hard', before])
+        // a check that did not run is no leave to push
+        results.push({ branch, status: 'failed', reason: changed.ok ? `merging ${main} would change the season's own files: ${own.join(', ')}` : changed.err.trim() })
+        continue
+      }
       // only if the branch is still where it was fetched: a push in between
       // is never overwritten
       const push = run(cwd, ['push', '--quiet', '--porcelain', `--force-with-lease=refs/heads/${branch}:${before}`, remote, `${after}:refs/heads/${branch}`])
