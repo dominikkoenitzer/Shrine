@@ -348,6 +348,8 @@ export class Realm {
   }
 
   private onPointerDown = (e: PointerEvent) => {
+    // the right button and the rest belong to the browser (its menu, back and forward)
+    if (e.button > 1) return
     this.onPointerMove(e)
     this.drag = { x: e.clientX, y: e.clientY, moved: false }
     this.renderer.domElement.setPointerCapture?.(e.pointerId)
