@@ -46,3 +46,50 @@ describe('the 2k close-up textures', () => {
     expect(texSize(tier, 'stone')).toBe('1k')
   })
 })
+
+describe('the download lanes and sizes', () => {
+  it('never run more than four downloads at once, also after one hands its lane on', async () => {
+    vi.resetModules()
+    const { inTurn } = await import('./assets')
+    let active = 0
+    let most = 0
+    const finish: (() => void)[] = []
+    const job = () =>
+      inTurn(1, () => {
+        active++
+        most = Math.max(most, active)
+        return new Promise<void>((resolve) => finish.push(() => (active--, resolve())))
+      })
+    const all = [job(), job(), job(), job(), job(), job()]
+    finish.shift()!()
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    all.push(job(), job())
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(most).toBe(4)
+    while (finish.length) {
+      finish.shift()!()
+      await new Promise((resolve) => setTimeout(resolve, 0))
+    }
+    await Promise.all(all)
+    expect(most).toBe(4)
+  })
+
+  it('give a phone its relief and roughness at 512', async () => {
+    const asked: string[] = []
+    vi.stubGlobal('fetch', async (url: string) => {
+      asked.push(url)
+      return { ok: true, blob: async () => new Blob([url]) }
+    })
+    vi.stubGlobal(
+      'Image',
+      class {
+        src = ''
+        async decode() {}
+      },
+    )
+    vi.resetModules()
+    const { loadPbr } = await import('./assets')
+    await loadPbr('stone', 'phone')
+    expect(asked.sort()).toEqual(['/realm/tex/stone/arm_512.webp', '/realm/tex/stone/diff_1k.webp', '/realm/tex/stone/nor_512.webp'])
+  })
+})

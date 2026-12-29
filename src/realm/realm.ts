@@ -8,7 +8,7 @@ import { Look, PLACES, PORTRAIT_TURN, heading, type Place } from './look'
 import { pondSdf, POND_LEVEL } from './layout'
 import { Ambience } from './ambience'
 import { FrameTimer, GpuTimer } from './gpuTimer'
-import { MIN_SCALE, WINDOW_SECONDS, initialScale, initialScaleState, percentile, stepScale, type ScaleState, type Window } from './quality'
+import { MIN_SCALE, SLOW_RATIO, WINDOW_SECONDS, initialScale, initialScaleState, percentile, stepScale, type ScaleState, type Window } from './quality'
 import { dress } from './season'
 import type { Frame, Interactive, RealmPart, Tier } from './types'
 
@@ -108,7 +108,9 @@ export class Realm {
   private sky: SkyResult | null = null
   private parts: RealmPart[] = []
   private look: Look
-  private drag: { x: number; y: number; moved: boolean } | null = null
+  private drag: { x: number; y: number; moved: boolean; id: number } | null = null
+  // the other fingers down on the screen, each where it was when the newest took the press over
+  private held = new Map<number, { x: number; y: number }>()
   private hoveredPlace: Place | null = null
   private lastX = 0
   private lastT = 0
@@ -259,6 +261,7 @@ export class Realm {
     el.addEventListener('pointermove', this.onPointerMove)
     el.addEventListener('pointerdown', this.onPointerDown)
     el.addEventListener('pointerup', this.onPointerUp)
+    el.addEventListener('pointercancel', this.onPointerCancel)
     el.addEventListener('pointerleave', this.onPointerLeave)
     el.addEventListener('webglcontextlost', this.onContextLost)
     el.addEventListener('webglcontextrestored', this.onContextRestored)
@@ -330,6 +333,12 @@ export class Realm {
   }
 
   private onPointerMove = (e: PointerEvent) => {
+    // a finger that no longer holds the press turns nothing; one that travels makes the press a pinch, never a tap
+    const other = this.held.get(e.pointerId)
+    if (other) {
+      if (this.drag && Math.hypot(e.clientX - other.x, e.clientY - other.y) > 8) this.drag.moved = true
+      return
+    }
     const r = this.renderer.domElement.getBoundingClientRect()
     this.pointerNdc.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1)
     this.pointerActive = true
@@ -356,14 +365,34 @@ export class Realm {
   private onPointerDown = (e: PointerEvent) => {
     // the right button and the rest belong to the browser (its menu, back and forward)
     if (e.button > 1) return
+    // a new finger takes the press over from its own place, so the head does not turn by the distance between them
+    this.held.delete(e.pointerId)
+    const before = this.drag
+    // the same pointer pressing again means its release was lost: it is no other finger
+    if (before && before.id !== e.pointerId) {
+      this.held.set(before.id, { x: this.lastX, y: this.lastY })
+      // the speed of the hand starts anew with the new finger, never from the old one's place
+      this.lastX = e.clientX
+      this.lastY = e.clientY
+      this.lastT = e.timeStamp
+      this.dragVx = 0
+    }
+    this.drag = null
     this.onPointerMove(e)
-    this.drag = { x: e.clientX, y: e.clientY, moved: false }
+    this.drag = { x: e.clientX, y: e.clientY, moved: false, id: e.pointerId }
     this.renderer.domElement.setPointerCapture?.(e.pointerId)
+  }
+
+  // a press the browser takes away ends without a tap
+  private onPointerCancel = (e: PointerEvent) => {
+    this.held.delete(e.pointerId)
+    if (this.drag?.id === e.pointerId) this.drag = null
   }
 
   // a tap is a press that did not travel; it has to be handled inside the
   // event so a plaque may open its link in a new tab
   private onPointerUp = (e: PointerEvent) => {
+    if (this.held.delete(e.pointerId)) return
     const d = this.drag
     this.drag = null
     if (d?.moved) {
@@ -997,7 +1026,7 @@ export class Realm {
     else if (source === 'gaps') this.costs.push(raw * 1000)
     const timed = source !== 'gaps'
     // frame gaps at the calm rate say nothing about the full rate
-    if (!timed && this.calm && this.tier !== 'phone') this.windowCalm = true
+    if (this.calm && this.tier !== 'phone') this.windowCalm = true
     const now = performance.now()
     // a slow device fences few frames: the window waits until it has enough
     if (now - this.windowStart < WINDOW_SECONDS * 1000 || this.costs.length < 8) return
@@ -1008,9 +1037,11 @@ export class Realm {
     this.costs = []
     this.paces = []
     this.windowCalm = false
-    if (calm) return
+    if (calm && !timed) return
     const budget = this.frameBudget(timed)
     const p75 = percentile(costs, 0.75)
+    // frames on time at the calm rate cannot show that a GPU time over the full rate's budget would keep up there
+    if (calm && p75 > budget * SLOW_RATIO && pace <= SLOW_RATIO) return
     this.lastWindow = { p75: Math.round(p75 * 100) / 100, budget: Math.round(budget * 100) / 100, timed, pace: Math.round(pace * 100) / 100 }
     const next = stepScale(this.quality, this.lastWindow)
     // still far too slow at the lowest scale in the first half minute: this
@@ -1044,6 +1075,7 @@ export class Realm {
     el.removeEventListener('pointermove', this.onPointerMove)
     el.removeEventListener('pointerdown', this.onPointerDown)
     el.removeEventListener('pointerup', this.onPointerUp)
+    el.removeEventListener('pointercancel', this.onPointerCancel)
     el.removeEventListener('pointerleave', this.onPointerLeave)
     el.removeEventListener('webglcontextlost', this.onContextLost)
     el.removeEventListener('webglcontextrestored', this.onContextRestored)

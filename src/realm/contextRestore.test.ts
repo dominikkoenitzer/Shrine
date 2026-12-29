@@ -147,3 +147,42 @@ describe('a GPU that comes back', () => {
     realm.dispose()
   })
 })
+
+describe('the sound across a hidden tab and a lost GPU', () => {
+  it('comes back with the tab when the GPU was lost while it was hidden', async () => {
+    const { Realm } = await import('./realm')
+    const realm = new Realm(container(), { tier: 'high', reducedMotion: false })
+    const [renderer] = fake.state.renderers
+    const doc = document as unknown as { hidden: boolean; dispatch(type: string): void }
+    realm.setSound(true)
+    doc.hidden = true
+    doc.dispatch('visibilitychange')
+    renderer.domElement.dispatch('webglcontextlost')
+    doc.hidden = false
+    doc.dispatch('visibilitychange')
+    renderer.domElement.dispatch('webglcontextrestored')
+    // the switch still reads on, so the sound is on
+    expect(realm.sound).toBe(true)
+    realm.dispose()
+  })
+})
+
+describe('a GPU that comes back while the tab is hidden', () => {
+  it('draws no frames until the tab shows again', async () => {
+    const { Realm } = await import('./realm')
+    const realm = new Realm(container(), { tier: 'high', reducedMotion: false })
+    const [renderer] = fake.state.renderers
+    const doc = document as unknown as { hidden: boolean; dispatch(type: string): void }
+    doc.hidden = true
+    doc.dispatch('visibilitychange')
+    renderer.domElement.dispatch('webglcontextlost')
+    const frames = vi.fn(() => 1)
+    vi.stubGlobal('requestAnimationFrame', frames)
+    renderer.domElement.dispatch('webglcontextrestored')
+    expect(frames).not.toHaveBeenCalled()
+    doc.hidden = false
+    doc.dispatch('visibilitychange')
+    expect(frames).toHaveBeenCalledOnce()
+    realm.dispose()
+  })
+})
