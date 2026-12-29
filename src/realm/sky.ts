@@ -115,7 +115,7 @@ export async function buildSky(renderer: THREE.WebGLRenderer, tier: Tier, sunCol
   // not on the first frame
   const loading = Promise.all([
     bitmap(bgUrl, 'auto', SKY_RANK),
-    inTurn(SKY_RANK, () => new HDRLoader().setDataType(THREE.FloatType).loadAsync(hdrUrl)),
+    inTurn(SKY_RANK, (answered) => new HDRLoader().setDataType(THREE.FloatType).loadAsync(hdrUrl, answered)),
   ])
   // The light's prefiltering builds its programs, synchronously, the first
   // time it runs, and they depend on the panorama's size. Once the start

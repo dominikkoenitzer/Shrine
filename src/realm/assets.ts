@@ -46,12 +46,16 @@ export const BITMAP = (() => {
 // The downloads of the load go a few at a time, in the order the build needs
 // them (lowest rank first). Over HTTP/2 they would all share the line at
 // once, and the first step's ground would land together with the last tree's
-// bark. A finished download hands its lane to the next in line.
+// bark. A finished download hands its lane to the next in line, and so does
+// one that has not begun to answer after LANE_MS, which goes on outside the
+// lanes: a file that never answers would otherwise hold its lane for good.
+// The job calls `answered` once its file begins to answer.
 const LANES = 4
+const LANE_MS = 20000
 let busy = 0
 const line: { rank: number; go: () => void }[] = []
 
-export async function inTurn<T>(rank: number, job: () => Promise<T>): Promise<T> {
+export async function inTurn<T>(rank: number, job: (answered: () => void) => Promise<T>): Promise<T> {
   if (busy < LANES) busy++
   else {
     await new Promise<void>((go) => {
@@ -59,20 +63,29 @@ export async function inTurn<T>(rank: number, job: () => Promise<T>): Promise<T>
       line.splice(at < 0 ? line.length : at, 0, { rank, go })
     })
   }
-  try {
-    return await job()
-  } finally {
+  let held = true
+  const handOn = () => {
+    if (!held) return
+    held = false
+    clearTimeout(timer)
     const next = line.shift()
     if (next) next.go()
     else busy--
+  }
+  const timer = setTimeout(handOn, LANE_MS)
+  try {
+    return await job(() => clearTimeout(timer))
+  } finally {
+    handOn()
   }
 }
 
 // the sky's files first: every program waits for its light
 export const SKY_RANK = 0
 
-async function download(url: string, priority: 'low' | 'auto'): Promise<Blob> {
+async function download(url: string, priority: 'low' | 'auto', answered?: () => void): Promise<Blob> {
   const res = await fetch(url, { priority } as RequestInit)
+  answered?.()
   if (!res.ok) throw new Error(`${res.status} ${url}`)
   return res.blob()
 }
@@ -82,7 +95,7 @@ async function download(url: string, priority: 'low' | 'auto'): Promise<Blob> {
 // main thread during the upload, which is where most of the long tasks came
 // from.
 export async function bitmap(url: string, priority: 'low' | 'auto' = 'low', rank?: number): Promise<ImageBitmap | HTMLImageElement> {
-  const blob = await (rank === undefined ? download(url, priority) : inTurn(rank, () => download(url, priority)))
+  const blob = await (rank === undefined ? download(url, priority) : inTurn(rank, (answered) => download(url, priority, answered)))
   if (BITMAP) return createImageBitmap(blob, { imageOrientation: 'flipY', premultiplyAlpha: 'none', colorSpaceConversion: 'none' })
   const src = URL.createObjectURL(blob)
   try {
