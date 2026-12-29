@@ -19,7 +19,7 @@ const fake = vi.hoisted(() => {
     debug = { checkShaderErrors: false }
     shadowMap = { enabled: false, type: 0, autoUpdate: true, needsUpdate: false }
     capabilities = { getMaxAnisotropy: () => 16 }
-    domElement = Object.assign(listeners(), { style: {} as Record<string, string>, remove: vi.fn() })
+    domElement = Object.assign(listeners(), { style: {} as Record<string, string>, remove: vi.fn(), getBoundingClientRect: () => ({ left: 0, top: 0, width: 800, height: 600 }) })
     dispose = vi.fn()
     setPixelRatio = vi.fn()
     setSize = vi.fn()
@@ -224,5 +224,33 @@ describe('the close views and the browser history', () => {
     win.dispatch('keydown', { key: 'Escape' })
     await popped()
     expect(realm.place).toBe(null)
+  })
+
+  it('leaves the right button and the back and forward buttons to the browser', async () => {
+    const THREE = await import('three')
+    const { Realm } = await import('./realm')
+    const realm = new Realm(container(), { tier: 'high', reducedMotion: true })
+    // the rack, straight ahead of the camera
+    const rack = new THREE.Mesh(new THREE.BoxGeometry(10, 10, 1))
+    rack.position.set(0, 0, -10)
+    realm.add({ kind: 'EmaRack', object: rack, update() {}, dispose() {} } as never)
+    Object.assign(realm, { ready: true })
+    const canvas = realm.renderer.domElement as unknown as ReturnType<typeof fake.listeners>
+    const press = (button: number) => {
+      const e = { clientX: 400, clientY: 300, pointerType: 'mouse', pointerId: 1, button, timeStamp: 1000 }
+      canvas.dispatch('pointerdown', e)
+      canvas.dispatch('pointerup', { ...e, timeStamp: 1100 })
+    }
+
+    // the context menu and the back and forward buttons are the browser's
+    press(2)
+    press(3)
+    press(4)
+    expect(realm.place).toBe(null)
+    expect(tab.entries).toEqual([null])
+
+    press(0)
+    expect(realm.place).toBe('rack')
+    expect(tab.entries).toEqual([null, { sandoPlace: 'rack' }])
   })
 })
