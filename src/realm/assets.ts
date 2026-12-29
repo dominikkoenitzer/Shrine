@@ -13,6 +13,8 @@ export interface PbrSet {
 }
 
 const cache = new Map<string, Promise<THREE.Texture>>()
+// the entries whose download failed, asked for again by the next scene (see prefetchSets)
+const failed = new Set<string>()
 // the 1k entries whose texture holds, or is getting, the 2k image (see upgradeTextures)
 const upgraded = new Set<string>()
 let maxAnisotropy = 8
@@ -130,6 +132,7 @@ function fetchTexture(url: string, color: boolean, rank: number): Promise<THREE.
       return tex
     })
     cache.set(url, p)
+    p.catch(() => failed.add(url))
   }
   return p
 }
@@ -159,6 +162,9 @@ const rankOf = (name: string) => 1 + Math.max(0, SETS.indexOf(name))
 export const SCANS_RANK = rankOf('copper') + 0.5
 
 export function prefetchSets(tier: Tier): void {
+  // a scene built anew, after the GPU was lost, asks again for what failed
+  for (const url of failed) cache.delete(url)
+  failed.clear()
   for (const name of SETS) loadPbr(name, tier).catch(() => {})
 }
 
@@ -183,7 +189,8 @@ export async function upgradeTextures(tier: Tier, between: () => Promise<void>):
   for (const url of urls) {
     if (upgraded.has(url)) continue
     upgraded.add(url)
-    const tex = await cache.get(url)!.catch(() => null)
+    // dropped meanwhile by a scene built anew (see prefetchSets)
+    const tex = await (cache.get(url)?.catch(() => null) ?? null)
     const big = tex && (await bitmap(url.replace('_1k.webp', '_2k.webp')).catch(() => null))
     if (!tex || !big) {
       // tried again by the next call
