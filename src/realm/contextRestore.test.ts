@@ -90,4 +90,60 @@ describe('a GPU that comes back', () => {
     expect(sky.relight).toHaveBeenCalledTimes(1)
     expect(scene.environment).toBe(drawnLight)
   })
+
+  it('plays the sound again when it comes back after the tab came back', async () => {
+    const { Realm } = await import('./realm')
+    const realm = new Realm(container(), { tier: 'high', reducedMotion: false })
+    const [renderer] = fake.state.renderers
+    const doc = document as unknown as { hidden: boolean; dispatch: (type: string) => void }
+    realm.setSound(true)
+    doc.hidden = true
+    doc.dispatch('visibilitychange')
+    // a phone drops the GPU in the background and gives it back a moment after the tab shows
+    renderer.domElement.dispatch('webglcontextlost')
+    doc.hidden = false
+    doc.dispatch('visibilitychange')
+    expect(realm.sound).toBe(false)
+    renderer.domElement.dispatch('webglcontextrestored')
+    // the switch still reads on, so the sound is on again
+    expect(realm.sound).toBe(true)
+    realm.dispose()
+  })
+
+  it('keeps the sound when the tab is hidden a second time before the GPU is back', async () => {
+    const { Realm } = await import('./realm')
+    const realm = new Realm(container(), { tier: 'high', reducedMotion: false })
+    const [renderer] = fake.state.renderers
+    const doc = document as unknown as { hidden: boolean; dispatch: (type: string) => void }
+    const hide = (hidden: boolean) => {
+      doc.hidden = hidden
+      doc.dispatch('visibilitychange')
+    }
+    realm.setSound(true)
+    hide(true)
+    renderer.domElement.dispatch('webglcontextlost')
+    hide(false)
+    hide(true)
+    hide(false)
+    renderer.domElement.dispatch('webglcontextrestored')
+    expect(realm.sound).toBe(true)
+    realm.dispose()
+  })
+
+  it('leaves the sound off that the visitor turned off since the tab was last hidden', async () => {
+    const { Realm } = await import('./realm')
+    const realm = new Realm(container(), { tier: 'high', reducedMotion: false })
+    const [renderer] = fake.state.renderers
+    const doc = document as unknown as { hidden: boolean; dispatch: (type: string) => void }
+    realm.setSound(true)
+    doc.hidden = true
+    doc.dispatch('visibilitychange')
+    doc.hidden = false
+    doc.dispatch('visibilitychange')
+    realm.setSound(false)
+    renderer.domElement.dispatch('webglcontextlost')
+    renderer.domElement.dispatch('webglcontextrestored')
+    expect(realm.sound).toBe(false)
+    realm.dispose()
+  })
 })

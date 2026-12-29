@@ -285,11 +285,13 @@ export class Realm {
     this.shown = show
     if (!show) {
       cancelAnimationFrame(this.raf)
-      this.soundWhenShown = this.ambience.on
-      if (this.soundWhenShown) this.ambience.setEnabled(false)
+      // hidden again before the GPU came back: the sound saved the first time still counts
+      this.soundWhenShown ||= this.ambience.on
+      if (this.ambience.on) this.ambience.setEnabled(false)
     } else if (!this.disposed && !this.lost) {
       this.raf = requestAnimationFrame(this.tick)
       if (this.soundWhenShown) this.ambience.setEnabled(true)
+      this.soundWhenShown = false
     }
   }
 
@@ -320,7 +322,11 @@ export class Realm {
       this.sky.relight()
       this.scene.environment = this.sky.environment
     }
-    if (this.shown) this.raf = requestAnimationFrame(this.tick)
+    if (!this.shown) return
+    this.raf = requestAnimationFrame(this.tick)
+    // the tab came back while the GPU was gone: the sound it had comes back with the scene
+    if (this.soundWhenShown) this.ambience.setEnabled(true)
+    this.soundWhenShown = false
   }
 
   private onPointerMove = (e: PointerEvent) => {
@@ -348,6 +354,8 @@ export class Realm {
   }
 
   private onPointerDown = (e: PointerEvent) => {
+    // the right button and the rest belong to the browser (its menu, back and forward)
+    if (e.button > 1) return
     this.onPointerMove(e)
     this.drag = { x: e.clientX, y: e.clientY, moved: false }
     this.renderer.domElement.setPointerCapture?.(e.pointerId)
@@ -760,6 +768,7 @@ export class Realm {
 
   // water and wind; call from a click or key handler
   setSound(on: boolean): void {
+    this.soundWhenShown = false
     this.ambience.setEnabled(on)
   }
 

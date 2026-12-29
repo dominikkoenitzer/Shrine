@@ -127,6 +127,45 @@ describe('syncSeasons', { timeout: 30_000 }, () => {
     expect(git(clone, 'status', '--porcelain')).toBe('')
   })
 
+  it('never takes the season files away from its branch', () => {
+    const { remote, clone } = setUp()
+    // the season goes live, then is taken out again (docs/seasons.md, ways back)
+    git(clone, 'merge', '--quiet', '--no-ff', '--no-edit', 'origin/halloween')
+    git(clone, 'revert', '--no-edit', '-m', '1', 'HEAD')
+    git(clone, 'push', '--quiet', 'origin', 'main')
+    const before = tip(remote, 'halloween')
+    const [result] = syncSeasons({ cwd: clone, branches: ['halloween'] })
+    expect(result.status).toBe('failed')
+    expect(result.reason).toContain('src/realm/seasons/halloween/index.ts')
+    expect(tip(remote, 'halloween')).toBe(before)
+    expect(git(remote, 'show', 'halloween:src/realm/seasons/halloween/index.ts')).toBe('dress, worked on\n')
+    expect(git(clone, 'symbolic-ref', '--short', 'HEAD').trim()).toBe('main')
+    expect(git(clone, 'status', '--porcelain')).toBe('')
+  })
+
+  it('pushes nothing when it cannot tell whether the season files change', () => {
+    const { remote, clone } = setUp()
+    commit(clone, { 'src/realm/pond.ts': 'pond, fixed\n' }, 'fix')
+    git(clone, 'push', '--quiet', 'origin', 'main')
+    const before = tip(remote, 'halloween')
+    // git diff stops on this, git merge does not
+    git(clone, 'config', 'diff.orderFile', 'not-there')
+    const [result] = syncSeasons({ cwd: clone, branches: ['halloween'] })
+    expect(result.status).toBe('failed')
+    expect(result.reason).toContain('not-there')
+    expect(tip(remote, 'halloween')).toBe(before)
+    expect(git(clone, 'symbolic-ref', '--short', 'HEAD').trim()).toBe('main')
+  })
+
+  it('still merges main into a season that went live', () => {
+    const { remote, clone } = setUp()
+    git(clone, 'merge', '--quiet', '--no-ff', '--no-edit', 'origin/halloween')
+    commit(clone, { 'src/realm/pond.ts': 'pond, fixed\n' }, 'fix')
+    git(clone, 'push', '--quiet', 'origin', 'main')
+    expect(syncSeasons({ cwd: clone, branches: ['halloween'] })[0].status).toBe('merged')
+    expect(git(remote, 'show', 'halloween:src/realm/seasons/halloween/index.ts')).toBe('dress, worked on\n')
+  })
+
   it('goes back to a detached start', () => {
     const { clone } = setUp()
     commit(clone, { 'src/realm/pond.ts': 'pond, fixed\n' }, 'fix')

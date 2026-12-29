@@ -13,6 +13,8 @@ export interface PbrSet {
 }
 
 const cache = new Map<string, Promise<THREE.Texture>>()
+// the 1k entries whose texture holds, or is getting, the 2k image (see upgradeTextures)
+const upgraded = new Set<string>()
 let maxAnisotropy = 8
 // hands each image to the GPU as it arrives, while the load waits anyway,
 // rather than all at once in the first frames
@@ -94,6 +96,13 @@ export async function bitmap(url: string, priority: 'low' | 'auto' = 'low', rank
 }
 
 function load(url: string, color: boolean, rank: number): Promise<THREE.Texture> {
+  // a scene built again takes the 1k texture, which holds or will hold the 2k image
+  const small = url.replace('_2k.webp', '_1k.webp')
+  const kept = small !== url ? cache.get(small) : undefined
+  return kept ? kept.catch(() => fetchTexture(url, color, rank)) : fetchTexture(url, color, rank)
+}
+
+function fetchTexture(url: string, color: boolean, rank: number): Promise<THREE.Texture> {
   let p = cache.get(url)
   if (!p) {
     p = bitmap(url, 'low', rank).then((img) => {
@@ -159,10 +168,15 @@ export async function upgradeTextures(tier: Tier, between: () => Promise<void>):
   })
   urls.sort((a, b) => rank(a) - rank(b))
   for (const url of urls) {
+    if (upgraded.has(url)) continue
+    upgraded.add(url)
     const tex = await cache.get(url)!.catch(() => null)
-    if (!tex) continue
-    const big = await bitmap(url.replace('_1k.webp', '_2k.webp')).catch(() => null)
-    if (!big) continue
+    const big = tex && (await bitmap(url.replace('_1k.webp', '_2k.webp')).catch(() => null))
+    if (!tex || !big) {
+      // tried again by the next call
+      upgraded.delete(url)
+      continue
+    }
     await between()
     const old = tex.source.data as { close?: () => void }
     tex.source.data = big
