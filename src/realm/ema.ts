@@ -585,7 +585,11 @@ export class EmaRack implements RealmPart {
   tap(ray: THREE.Ray, touch: boolean): boolean {
     const p = this.pick(ray)
     if (!p || !p.link) {
-      if (touch) this.armed = null
+      // a tap beside the plaques lets the turned one go, so none faces the visitor unarmed
+      if (touch) {
+        this.armed = null
+        this.hovered = this.focused
+      }
       return false
     }
     const x = this.planeX(ray)
