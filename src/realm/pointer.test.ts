@@ -261,7 +261,7 @@ describe('a second click while the eyes are still on their way', () => {
       el.dispatch('pointerdown', { pointerType, pointerId: 1, isPrimary: true, button: 0, clientX, clientY, timeStamp: 0 })
       el.dispatch('pointerup', { pointerType, pointerId: 1, isPrimary: true, button: 0, clientX, clientY, timeStamp: 10 })
     }
-    return { realm, back, tap, ring, click, land: () => inner.look.update(2) }
+    return { el, realm, back, tap, ring, click, land: () => inner.look.update(2) }
   }
 
   it('does not fly back home from the pond, the rack or the shrine', async () => {
@@ -282,6 +282,21 @@ describe('a second click while the eyes are still on their way', () => {
     const shrine = await flying('shrine')
     shrine.click('mouse', 195, 300)
     expect(shrine.ring).not.toHaveBeenCalled()
+  })
+
+  it('rings no bell by a drag either before the view has landed, and rings it after', async () => {
+    const { el, ring, land } = await flying('shrine')
+    const pull = () => {
+      const finger = { pointerType: 'touch', pointerId: 1, isPrimary: true, button: 0, clientY: 300 }
+      el.dispatch('pointerdown', { ...finger, clientX: 195, timeStamp: 0 })
+      el.dispatch('pointermove', { ...finger, clientX: 240, timeStamp: 20 })
+      el.dispatch('pointerup', { ...finger, clientX: 240, timeStamp: 30 })
+    }
+    pull()
+    expect(ring).not.toHaveBeenCalled()
+    land()
+    pull()
+    expect(ring).toHaveBeenCalledOnce()
   })
 
   it('leaves the landed close view as before: plaques open, the bell rings, a click elsewhere goes home', async () => {
