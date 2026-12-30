@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { CursorState, Realm } from '../realm/realm'
 import { LINKS } from '../links'
 import { loadDress, posterFolder } from '../realm/season'
-import { pressSound } from '../realm/soundSwitch'
+import { isSoundKey, pressSound } from '../realm/soundSwitch'
 import './Sando.css'
 
 // The page is the realm: a full-screen canvas that fades straight into the
@@ -94,8 +94,7 @@ export default function Sando() {
   // M switches the sound too; held keys and shortcuts with modifiers do not
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.repeat || e.ctrlKey || e.metaKey || e.altKey) return
-      if (e.key.toLowerCase() !== 'm') return
+      if (!isSoundKey(e)) return
       setSound(pressSound(realmRef.current))
     }
     window.addEventListener('keydown', onKey)

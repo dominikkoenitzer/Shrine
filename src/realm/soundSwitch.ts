@@ -5,3 +5,10 @@ export function pressSound(realm: { sound: boolean; setSound(on: boolean): void 
   realm.setSound(next)
   return next
 }
+
+// The M key by the letter it types; on a layout without Latin letters, the key where M sits on a Latin one.
+export function isSoundKey(e: Pick<KeyboardEvent, 'key' | 'code' | 'repeat' | 'ctrlKey' | 'metaKey' | 'altKey'>): boolean {
+  if (e.repeat || e.ctrlKey || e.metaKey || e.altKey) return false
+  if (e.key.toLowerCase() === 'm') return true
+  return e.code === 'KeyM' && /^\p{L}$/u.test(e.key) && !/\p{Script=Latin}|\p{Script=Common}/u.test(e.key)
+}
