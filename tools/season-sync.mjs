@@ -94,7 +94,7 @@ export function issueFor(result, main = 'main', remote = 'origin') {
         '',
         ...result.files.map((file) => `- \`${file}\``),
         '',
-        `To resolve: in the ${result.branch} worktree, \`git merge ${main}\`, settle the files, then push. Changes to shared code belong on ${main} first.`,
+        `To resolve: in the ${result.branch} worktree, \`git fetch ${remote}\`, \`git merge ${remote}/${main}\`, settle the files, then push. Changes to shared code belong on ${main} first.`,
       ].join('\n'),
     }
   }
