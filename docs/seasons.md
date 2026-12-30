@@ -52,8 +52,8 @@ node tools/season-scope.mjs            on a season branch, against origin/main
 Every push to `main` merges `main` into each season branch (`.github/workflows/seasons.yml`, running `tools/season-sync.mjs`). Merges only, never rebases, so nothing published is rewritten.
 
 - A clean merge is pushed, and CI is started on that branch.
-- A merge that conflicts is aborted and that branch is left as it was. An issue names the files. The sync never resolves anything itself; in the season's worktree, `git merge main`, settle the files and push.
-- A merge that would change the season's own folders, as after a season is taken out, is not pushed either. An issue names the files. To keep the season's work, in its worktree: `git merge --no-ff --no-commit main`, `git checkout HEAD -- src/realm/seasons/<name>` (and `public/realm/seasons/<name>` if it has one), commit and push. The sync then runs by itself again.
+- A merge that conflicts is aborted and that branch is left as it was. An issue names the files. The sync never resolves anything itself; in the season's worktree, `git pull --no-rebase`, `git merge origin/main`, settle the files and push.
+- A merge that would change the season's own folders, as after a season is taken out, is not pushed either. An issue names the files. To keep the season's work, in its worktree: `git pull --no-rebase`, `git merge --no-ff --no-commit origin/main`, `git checkout HEAD -- src/realm/seasons/<name>` (and `public/realm/seasons/<name>` if it has one), commit and push. If the season is still on `main` and `main` changed those files, keep `main`'s change instead: in its worktree, `git pull --no-rebase`, `git merge origin/main`, then push. The sync then runs by itself again.
 - A push that comes in while the merge is running is never overwritten; that branch is reported and tried again on the next push to `main`.
 - The token Actions provides cannot push changes to workflow files. When `main` changes a workflow, the merge into each season fails with an issue, and is done by hand once.
 

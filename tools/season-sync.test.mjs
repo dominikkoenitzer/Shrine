@@ -1,3 +1,5 @@
+import { spawnSync } from 'node:child_process'
+import fs from 'node:fs'
 import { afterEach, describe, expect, it } from 'vitest'
 
 import { cleanUp, commit, git, remoteAndClone, scratch, write } from './git-fixture.mjs'
@@ -27,6 +29,27 @@ function other(remote) {
   const dir = scratch()
   git(dir, 'clone', '--quiet', remote, '.')
   return dir
+}
+
+const guide = fs.readFileSync(new URL('../docs/seasons.md', import.meta.url), 'utf8').replace(/\r\n/g, '\n')
+
+// the sentence of the guide's bullet that starts with lead and holds the words
+function guideSentence(lead, words) {
+  const bullet = guide.split('\n').find((line) => line.startsWith(`- ${lead}`)) ?? ''
+  return bullet.split(/(?<=\.)\s+/).find((sentence) => sentence.includes(words)) ?? ''
+}
+
+// the git commands a text gives, in order, run where a person would run them
+function follow(cwd, text) {
+  const steps = [...text.matchAll(/`git ([^`]+)`/g)].map((m) => m[1].replace(/<name>/g, 'halloween').split(' '))
+  expect(steps.length, text).toBeGreaterThan(0)
+  for (const step of steps) spawnSync('git', step, { cwd, encoding: 'utf8', env: { ...process.env, GIT_MERGE_AUTOEDIT: 'no' } })
+}
+
+// what a person does after the written steps: commit a merge left open, push
+function finish(cwd, branch) {
+  if (spawnSync('git', ['rev-parse', '--verify', '--quiet', 'MERGE_HEAD'], { cwd }).status === 0) git(cwd, 'commit', '--quiet', '--no-edit')
+  git(cwd, 'push', '--quiet', 'origin', branch)
 }
 
 // each test builds real repositories; git starts slowly on some systems
@@ -173,6 +196,136 @@ describe('syncSeasons', { timeout: 30_000 }, () => {
     expect(git(remote, 'show', 'halloween:src/realm/seasons/halloween/index.ts')).toBe('dress, worked on\n')
     expect(git(clone, 'symbolic-ref', '--short', 'HEAD').trim()).toBe('main')
     expect(git(clone, 'status', '--porcelain')).toBe('')
+  })
+
+  it('keeps a fix main made inside a landed season through the next landing, following the issue and the guide', () => {
+    const issueLine = (result) => issueFor(result).body.split('\n').find((line) => line.includes('still on main')) ?? ''
+    for (const [name, steps] of [['issue', issueLine], ['guide', () => guideSentence('A merge that would change', 'still on')]]) {
+      const { remote, clone } = setUp()
+      // the season lands, then main renames a core part and updates the season to match
+      git(clone, 'merge', '--quiet', '--no-ff', '--no-edit', 'origin/halloween')
+      const fix = commit(clone, { 'src/realm/pond.ts': null, 'src/realm/lake.ts': 'pond\n', 'src/realm/seasons/halloween/index.ts': 'dress, worked on, for the lake\n' }, 'rename the pond')
+      git(clone, 'push', '--quiet', 'origin', 'main')
+      const before = tip(remote, 'halloween')
+      const [result] = syncSeasons({ cwd: clone, branches: ['halloween'] })
+      expect(result.status, name).toBe('failed')
+      expect(tip(remote, 'halloween'), name).toBe(before)
+      const worktree = other(remote)
+      git(worktree, 'checkout', '--quiet', 'halloween')
+      follow(worktree, steps(result))
+      finish(worktree, 'halloween')
+      expect(syncSeasons({ cwd: clone, branches: ['halloween'] })[0].status, name).toBe('current')
+      // the next landing keeps main's fix
+      git(clone, 'fetch', '--quiet', 'origin')
+      git(clone, 'merge', '--quiet', '--no-ff', '--no-edit', 'origin/halloween')
+      expect(git(clone, 'show', 'HEAD:src/realm/seasons/halloween/index.ts'), name).toBe('dress, worked on, for the lake\n')
+      expect(git(clone, 'rev-list', 'HEAD').split('\n'), name).toContain(fix)
+    }
+  })
+
+  it('keeps the work of a season taken out, following the issue and the guide', () => {
+    const issueLine = (result) => issueFor(result).body.split('\n').find((line) => line.includes('taken out')) ?? ''
+    for (const [name, steps] of [['issue', issueLine], ['guide', () => guideSentence('A merge that would change', 'To keep')]]) {
+      const { remote, clone } = setUp()
+      git(clone, 'merge', '--quiet', '--no-ff', '--no-edit', 'origin/halloween')
+      git(clone, 'revert', '--no-edit', '-m', '1', 'HEAD')
+      git(clone, 'push', '--quiet', 'origin', 'main')
+      const [result] = syncSeasons({ cwd: clone, branches: ['halloween'] })
+      expect(result.status, name).toBe('failed')
+      const worktree = other(remote)
+      git(worktree, 'checkout', '--quiet', 'halloween')
+      follow(worktree, steps(result))
+      finish(worktree, 'halloween')
+      expect(git(remote, 'show', 'halloween:src/realm/seasons/halloween/index.ts'), name).toBe('dress, worked on\n')
+      expect(syncSeasons({ cwd: clone, branches: ['halloween'] })[0].status, name).toBe('current')
+    }
+  })
+
+  it('brings in the main on the server when the conflict steps are followed, from the issue and the guide', () => {
+    for (const [name, steps] of [['issue', (result) => issueFor(result).body], ['guide', () => guideSentence('A merge that conflicts', 'worktree')]]) {
+      const { remote, clone } = setUp()
+      // the season's own checkout, made before main moved
+      const mine = other(remote)
+      git(mine, 'checkout', '--quiet', 'halloween')
+      commit(mine, { 'src/realm/pond.ts': 'pond, the season way\n' }, 'reach out')
+      git(mine, 'push', '--quiet', 'origin', 'halloween')
+      // main moves from another checkout, as a pull request merged on the server
+      const elsewhere = other(remote)
+      commit(elsewhere, { 'src/realm/pond.ts': 'pond, the main way\n' }, 'fix')
+      git(elsewhere, 'push', '--quiet', 'origin', 'main')
+      const [result] = syncSeasons({ cwd: clone, branches: ['halloween'] })
+      expect(result.status, name).toBe('conflict')
+      follow(mine, steps(result))
+      // settle the files, as the person would
+      for (const file of git(mine, 'diff', '--name-only', '--diff-filter=U').split('\n').filter(Boolean)) {
+        write(mine, file, 'pond, settled\n')
+        git(mine, 'add', file)
+      }
+      finish(mine, 'halloween')
+      expect(spawnSync('git', ['merge-base', '--is-ancestor', tip(remote, 'main'), tip(remote, 'halloween')], { cwd: remote }).status, name).toBe(0)
+      expect(syncSeasons({ cwd: clone, branches: ['halloween'] })[0].status, name).toBe('current')
+    }
+  })
+
+  it('keeps the work of a season taken out by following the guide in a checkout made before main moved', () => {
+    const { remote, clone } = setUp()
+    const mine = other(remote)
+    git(mine, 'checkout', '--quiet', 'halloween')
+    git(clone, 'merge', '--quiet', '--no-ff', '--no-edit', 'origin/halloween')
+    git(clone, 'revert', '--no-edit', '-m', '1', 'HEAD')
+    git(clone, 'push', '--quiet', 'origin', 'main')
+    expect(syncSeasons({ cwd: clone, branches: ['halloween'] })[0].status).toBe('failed')
+    follow(mine, guideSentence('A merge that would change', 'To keep'))
+    finish(mine, 'halloween')
+    expect(git(remote, 'show', 'halloween:src/realm/seasons/halloween/index.ts')).toBe('dress, worked on\n')
+    expect(syncSeasons({ cwd: clone, branches: ['halloween'] })[0].status).toBe('current')
+  })
+
+  it('keeps newer season work pushed from elsewhere when an older checkout follows the steps for a season taken out', () => {
+    const issueLine = (result) => issueFor(result).body.split('\n').find((line) => line.includes('taken out')) ?? ''
+    for (const [name, steps] of [['issue', issueLine], ['guide', () => guideSentence('A merge that would change', 'To keep')]]) {
+      const { remote, clone } = setUp()
+      const mine = other(remote)
+      git(mine, 'checkout', '--quiet', 'halloween')
+      const elsewhere = other(remote)
+      git(elsewhere, 'checkout', '--quiet', 'halloween')
+      commit(elsewhere, { 'src/realm/seasons/halloween/index.ts': 'dress, newer\n' }, 'newer dress')
+      git(elsewhere, 'push', '--quiet', 'origin', 'halloween')
+      // the newer work lands and is taken out again
+      git(clone, 'fetch', '--quiet', 'origin')
+      git(clone, 'merge', '--quiet', '--no-ff', '--no-edit', 'origin/halloween')
+      git(clone, 'revert', '--no-edit', '-m', '1', 'HEAD')
+      git(clone, 'push', '--quiet', 'origin', 'main')
+      const [result] = syncSeasons({ cwd: clone, branches: ['halloween'] })
+      expect(result.status, name).toBe('failed')
+      follow(mine, steps(result))
+      finish(mine, 'halloween')
+      expect(git(remote, 'show', 'halloween:src/realm/seasons/halloween/index.ts'), name).toBe('dress, newer\n')
+      expect(syncSeasons({ cwd: clone, branches: ['halloween'] })[0].status, name).toBe('current')
+    }
+  })
+
+  it('lets the conflict steps push from a checkout the sync has overtaken', () => {
+    for (const [name, steps] of [['issue', (result) => issueFor(result).body], ['guide', () => guideSentence('A merge that conflicts', 'worktree')]]) {
+      const { remote, clone } = setUp()
+      const mine = other(remote)
+      git(mine, 'checkout', '--quiet', 'halloween')
+      const elsewhere = other(remote)
+      git(elsewhere, 'checkout', '--quiet', 'halloween')
+      commit(elsewhere, { 'src/realm/pond.ts': 'pond, the season way\n' }, 'reach out')
+      git(elsewhere, 'push', '--quiet', 'origin', 'halloween')
+      git(elsewhere, 'checkout', '--quiet', 'main')
+      commit(elsewhere, { 'src/realm/pond.ts': 'pond, the main way\n' }, 'fix')
+      git(elsewhere, 'push', '--quiet', 'origin', 'main')
+      const [result] = syncSeasons({ cwd: clone, branches: ['halloween'] })
+      expect(result.status, name).toBe('conflict')
+      follow(mine, steps(result))
+      write(mine, 'src/realm/pond.ts', 'pond, settled\n')
+      git(mine, 'add', 'src/realm/pond.ts')
+      finish(mine, 'halloween')
+      expect(git(remote, 'show', 'halloween:src/realm/pond.ts'), name).toBe('pond, settled\n')
+      expect(syncSeasons({ cwd: clone, branches: ['halloween'] })[0].status, name).toBe('current')
+    }
   })
 
   it('pushes nothing when it cannot tell whether the season files change', () => {
