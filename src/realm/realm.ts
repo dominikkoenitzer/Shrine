@@ -32,6 +32,8 @@ export interface RealmOptions {
   // the GPU took the scene away and has not given it back: the page should
   // build it again
   onLost?: () => void
+  // the sound went off without a press (the browser would not start it, or the system stopped it): the switch should read off
+  onSoundStopped?: () => void
   // the page shows a picture of the start view while the scene loads: no
   // fade from dark, the picture fades out over the first frames instead
   instant?: boolean
@@ -74,6 +76,16 @@ function rendererName(renderer: THREE.WebGLRenderer): string {
   const gl = renderer.getContext()
   const info = gl.getExtension('WEBGL_debug_renderer_info')
   return info ? String(gl.getParameter(info.UNMASKED_RENDERER_WEBGL)) : ''
+}
+
+// the first scene of this page load; scenes built again later are not
+let firstScene = true
+
+// whether the history step before this one is in this same page: after a reload going back to it loads nothing, in a tab the browser restored it loads the page once more
+function backStaysInPage(): boolean {
+  const nav = (globalThis as { navigation?: Navigation }).navigation
+  const at = nav?.currentEntry?.index ?? -1
+  return at > 0 && nav?.entries()[at - 1]?.sameDocument === true
 }
 
 // Frame rates: never above 60, even on fast screens; 30 when the screen holds
@@ -154,6 +166,9 @@ export class Realm {
   private shown = true
   private onScreen = true
   private soundWhenShown = false
+  // a reload's step is being taken back; a close view chosen meanwhile gets a step once it is
+  private settling = false
+  private settlePlace: Place | null = null
   private calm = false
   private tooSlow = 0
   private lost = false
@@ -168,7 +183,9 @@ export class Realm {
   private parallax = new THREE.Vector2()
   private post: PostParams
   private frameTimes: number[] = []
-  private ambience = new Ambience()
+  private ambience = new Ambience(() => {
+    if (!this.disposed) this.opts.onSoundStopped?.()
+  })
   private debugView: { from: THREE.Vector3; to: THREE.Vector3 } | null = null
   // milliseconds per build step, for headless checks
   readonly buildTimes: [string, number][] = []
@@ -255,7 +272,14 @@ export class Realm {
     window.addEventListener('keydown', this.onKey)
     window.addEventListener('popstate', this.onPopState)
     // a reload in a close view keeps its history step, but the page opens on the path
-    if ((history.state as { sandoPlace?: string } | null)?.sandoPlace) history.replaceState(null, '')
+    if ((history.state as { sandoPlace?: string } | null)?.sandoPlace) {
+      // the first scene takes the step back where it is in this page, or the first back would stay on the path; forward still opens it
+      if (firstScene && backStaysInPage()) {
+        this.settling = true
+        history.back()
+      } else history.replaceState(null, '')
+    }
+    firstScene = false
 
     const el = this.renderer.domElement
     el.addEventListener('pointermove', this.onPointerMove)
@@ -456,23 +480,33 @@ export class Realm {
     // the warm-up shows each close view in turn; the visitor's is the history's step
     const at = this.warming ? this.keptPlace() : this.look.place
     if (place === at) return
-    if (place && !at) history.pushState({ sandoPlace: place }, '')
+    if (this.settling) this.settlePlace = place
+    else if (place && !at) history.pushState({ sandoPlace: place }, '')
     else if (place) history.replaceState({ sandoPlace: place }, '')
     this.look.go(place)
   }
 
   private leave(): void {
-    if ((history.state as { sandoPlace?: string } | null)?.sandoPlace) history.back()
-    else this.look.go(null)
+    if (!this.settling && (history.state as { sandoPlace?: string } | null)?.sandoPlace) history.back()
+    else {
+      this.settlePlace = null
+      this.look.go(null)
+    }
   }
 
   // the close view the current history step names; any other state is the path
   private keptPlace(): Place | null {
+    if (this.settling) return this.settlePlace
     const place = (history.state as { sandoPlace?: unknown } | null)?.sandoPlace
     return typeof place === 'string' && Object.hasOwn(PLACES, place) ? (place as Place) : null
   }
 
   private onPopState = () => {
+    if (this.settling) {
+      this.settling = false
+      if (this.settlePlace) history.pushState({ sandoPlace: this.settlePlace }, '')
+      return
+    }
     this.look.go(this.keptPlace())
   }
 
@@ -1068,7 +1102,7 @@ export class Realm {
     window.removeEventListener('keydown', this.onKey)
     window.removeEventListener('popstate', this.onPopState)
     // a close view's step in history goes with the scene, or the next back would do nothing
-    if ((history.state as { sandoPlace?: string } | null)?.sandoPlace) history.back()
+    if (!this.settling && (history.state as { sandoPlace?: string } | null)?.sandoPlace) history.back()
     this.ambience.dispose()
     setUploader(null)
     const el = this.renderer.domElement
