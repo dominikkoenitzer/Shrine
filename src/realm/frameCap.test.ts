@@ -169,3 +169,49 @@ describe('a device too slow for the scene even at the lowest scale', () => {
     realm.dispose()
   })
 })
+
+describe('a device that draws fewer than four frames a second even at the lowest scale', () => {
+  // every frame comes 300 ms after the last; the page drops the scene when told, as Sando.tsx does
+  it('is told so once in the first half minute where every fourth frame is waited for', async () => {
+    let realm: import('./realm').Realm | null = null
+    const onTooSlow = vi.fn(() => realm?.dispose())
+    const ready = await readyRealm({ onTooSlow })
+    realm = ready.realm
+    fake.state.gpuMs = 280
+    refresh(ready.render, 1000 / 300, 25000)
+    expect(onTooSlow).toHaveBeenCalledOnce()
+  })
+
+  it('is told so once in the first half minute where the GPU has a timer', async () => {
+    let realm: import('./realm').Realm | null = null
+    const onTooSlow = vi.fn(() => realm?.dispose())
+    const ready = await readyRealm({ timer: (into) => void into.push(280), onTooSlow })
+    realm = ready.realm
+    refresh(ready.render, 1000 / 300, 25000)
+    expect(onTooSlow).toHaveBeenCalledOnce()
+  })
+})
+
+describe('a long stall from a hidden tab', () => {
+  it('does not count as a late frame', async () => {
+    const { initialScaleState } = await import('./quality')
+    // the GPU reads a little over the full rate's budget while every frame comes on time: a GPU that paces itself to the screen
+    const { realm } = await readyRealm({ timer: (into) => void into.push(20) })
+    Object.assign(realm, { quality: initialScaleState(1), dprScale: 1 })
+    const sample = (realm as unknown as { sampleFrame(raw: number): void }).sampleFrame.bind(realm)
+    for (let spell = 0; spell < 8; spell++) {
+      for (let f = 0; f < 150; f++) {
+        now += 1000 / 60
+        sample(1 / 60)
+      }
+      // the tab was hidden twice in a row for a while
+      for (let stall = 0; stall < 2; stall++) {
+        now += 5000
+        sample(5)
+      }
+    }
+    expect(realm.qualityInfo.scale).toBe(1)
+    expect((realm as unknown as { lastWindow: { pace?: number } }).lastWindow.pace).toBeCloseTo(1)
+    realm.dispose()
+  })
+})
