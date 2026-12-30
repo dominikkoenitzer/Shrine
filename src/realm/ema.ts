@@ -602,6 +602,8 @@ export class EmaRack implements RealmPart {
     }
     window.open(p.link.href, '_blank', 'noopener,noreferrer')
     this.armed = null
+    // touch has no hover to let it go: it turns back, so the next tap turns it again
+    if (touch) this.hovered = this.focused
     return true
   }
 
