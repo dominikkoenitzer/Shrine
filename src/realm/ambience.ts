@@ -60,12 +60,17 @@ export class Ambience {
   private rush: GainNode | null = null
   private drops: GainNode | null = null
   private enabled = false
+  // starts asked of the context that have not settled yet
+  private resuming = 0
   private dropTimer = 0
   private steerTimer = 0
   private sleepTimer = 0
   private t = 0
   private pond = new THREE.Vector3((POND_BOUNDS.xMin + POND_BOUNDS.xMax) / 2, 0, (POND_BOUNDS.zMin + POND_BOUNDS.zMax) / 2)
   private fall = new THREE.Vector3(CASCADE.x, POND_LEVEL + 0.5, CASCADE.z)
+
+  // stopped: the sound went off without a press, as the browser refused to start it or the system stopped it
+  constructor(private stopped: () => void = () => {}) {}
 
   get on(): boolean {
     return this.enabled
@@ -78,7 +83,14 @@ export class Ambience {
     const ctx = this.ctx
     if (!ctx || !this.master) return
     window.clearTimeout(this.sleepTimer)
-    if (on) void ctx.resume()
+    if (on) {
+      this.resuming++
+      const settle = () => {
+        this.resuming--
+        this.check(ctx)
+      }
+      ctx.resume().then(settle, settle)
+    }
     const now = ctx.currentTime
     this.master.gain.cancelScheduledValues(now)
     this.master.gain.setTargetAtTime(on ? 1 : 0, now, on ? 0.8 : 0.25)
@@ -86,11 +98,19 @@ export class Ambience {
     if (!on) this.sleepTimer = window.setTimeout(() => void ctx.suspend(), 1500)
   }
 
+  // a context that is on but not running, and not still starting, cannot play: the sound counts as off
+  private check(ctx: AudioContext): void {
+    if (ctx !== this.ctx || !this.enabled || this.resuming > 0 || ctx.state === 'running') return
+    this.setEnabled(false)
+    this.stopped()
+  }
+
   private build(): void {
     const Ctor = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext
     if (!Ctor) return
     const ctx = new Ctor()
     this.ctx = ctx
+    ctx.addEventListener('statechange', () => this.check(ctx))
     const master = ctx.createGain()
     master.gain.value = 0
     master.connect(ctx.destination)

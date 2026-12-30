@@ -32,6 +32,8 @@ export interface RealmOptions {
   // the GPU took the scene away and has not given it back: the page should
   // build it again
   onLost?: () => void
+  // the sound went off without a press (the browser would not start it, or the system stopped it): the switch should read off
+  onSoundStopped?: () => void
   // the page shows a picture of the start view while the scene loads: no
   // fade from dark, the picture fades out over the first frames instead
   instant?: boolean
@@ -181,7 +183,9 @@ export class Realm {
   private parallax = new THREE.Vector2()
   private post: PostParams
   private frameTimes: number[] = []
-  private ambience = new Ambience()
+  private ambience = new Ambience(() => {
+    if (!this.disposed) this.opts.onSoundStopped?.()
+  })
   private debugView: { from: THREE.Vector3; to: THREE.Vector3 } | null = null
   // milliseconds per build step, for headless checks
   readonly buildTimes: [string, number][] = []

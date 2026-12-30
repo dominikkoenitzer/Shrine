@@ -123,6 +123,9 @@ export default function Sando() {
             setSound(false)
             setRebuilds((n) => n + 1)
           },
+          onSoundStopped: () => {
+            if (!cancelled) setSound(false)
+          },
           onReady: () => {
             window.setTimeout(() => setCue((c) => (c === 'waiting' ? 'shown' : c)), 1200)
           },
