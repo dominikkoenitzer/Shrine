@@ -446,7 +446,7 @@ export class Realm {
   // a drag that began at the bell rope and lets go while still moving pulls it
   // to that side, as hard as the hand was going
   private pullByDrag(d: { x: number; y: number }, e: PointerEvent): void {
-    if (this.look.place !== 'shrine' || !this.ready || e.timeStamp - this.lastT > 80) return
+    if (this.look.place !== 'shrine' || this.look.closeness < 1 || !this.ready || e.timeStamp - this.lastT > 80) return
     const r = this.renderer.domElement.getBoundingClientRect()
     const x = ((d.x - r.left) / r.width) * 2 - 1
     const y = -((d.y - r.top) / r.height) * 2 + 1
