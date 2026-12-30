@@ -906,7 +906,8 @@ export class Realm {
     if (this.ready && !UNCAPPED) {
       const quiet = now - this.lastInput
       const settled = quiet > IDLE_AFTER_MS && this.look.settled
-      if (!document.hasFocus() && quiet > ASLEEP_AFTER_MS && !this.stale) {
+      // the rest counts from the garden showing too: a scene built anew late in the page's life still shows it
+      if (!document.hasFocus() && quiet > ASLEEP_AFTER_MS && now - this.readyAt > ASLEEP_AFTER_MS && !this.stale) {
         // nothing is drawn at rest, but the sound that plays goes on as before
         if (this.ambience.on) {
           this.clock.update()

@@ -29,6 +29,9 @@ const fake = vi.hoisted(() => {
     setRenderTarget = vi.fn()
     setClearColor = vi.fn()
     clear = vi.fn()
+    info = { programs: [] }
+    getRenderTarget = () => null
+    compileAsync = () => Promise.resolve()
     constructor() {
       state.renderers.push(this)
     }
@@ -40,6 +43,14 @@ const fake = vi.hoisted(() => {
 })
 
 vi.mock('three', async (importOriginal) => ({ ...(await importOriginal<typeof import('three')>()), WebGLRenderer: fake.FakeRenderer }))
+// the sky, the scans and the 2k textures, loaded at once and with nothing to fetch
+vi.mock('./sky', async (importOriginal) => {
+  const THREE = await vi.importActual<typeof import('three')>('three')
+  const sky = { mesh: new THREE.Object3D(), environment: new THREE.Texture(), relight() {}, dispose() {} }
+  return { ...(await importOriginal<typeof import('./sky')>()), sunKnown: Promise.resolve(), buildSky: () => Promise.resolve(sky) }
+})
+vi.mock('./assets', async (importOriginal) => ({ ...(await importOriginal<typeof import('./assets')>()), prefetchSets: () => {}, upgradeTextures: () => Promise.resolve() }))
+vi.mock('./rocks', async (importOriginal) => ({ ...(await importOriginal<typeof import('./rocks')>()), prefetchScans: () => {} }))
 
 let now = 0
 let frames: FrameRequestCallback[] = []
@@ -149,6 +160,38 @@ async function garden() {
   frames.push((realm as unknown as { tick: FrameRequestCallback }).tick)
   return { realm, renderer: renderer!, box, drawn }
 }
+
+describe('a garden built anew in a window without focus, long after the page opened', () => {
+  it('shows the garden once it is ready, then rests a minute later', async () => {
+    // the page has been open for ten minutes and the GPU was lost: the page builds the scene again
+    now = 600000
+    focused = false
+    const { Realm } = await import('./realm')
+    const box = { appendChild: vi.fn(), clientWidth: 800, clientHeight: 600 }
+    const realm = new Realm(box as unknown as HTMLElement, { tier: 'high', reducedMotion: false, instant: true })
+    Object.assign((realm as unknown as { pipeline: object }).pipeline, { precompile: () => Promise.resolve() })
+    const drawn = vi.fn()
+    ;(realm as unknown as { pipeline: { render(): void } }).pipeline.render = drawn
+    let ready = false
+    void realm.start(async () => {}).then(() => (ready = true))
+    for (let i = 0; i < 400 && !ready; i++) {
+      run(1 / 60)
+      await new Promise((resolve) => setTimeout(resolve, 0))
+    }
+    expect(realm.isReady).toBe(true)
+    const warming = drawn.mock.calls.length
+    run(2)
+    // the frames before were drawn dark under the start picture, which now fades out
+    expect(drawn.mock.calls.length).toBeGreaterThan(warming + 20)
+    // at the calm rate: nobody has touched the page for ten minutes
+    expect(drawn.mock.calls.length).toBeLessThanOrEqual(warming + 61)
+    run(60)
+    const resting = drawn.mock.calls.length
+    run(2)
+    expect(drawn).toHaveBeenCalledTimes(resting)
+    realm.dispose()
+  }, 30000)
+})
 
 describe('a garden left alone in a window without focus', () => {
   it('rests, and draws once again when the window is resized from elsewhere', async () => {
