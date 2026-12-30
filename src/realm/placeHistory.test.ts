@@ -21,6 +21,7 @@ const fake = vi.hoisted(() => {
     capabilities = { getMaxAnisotropy: () => 16 }
     domElement = Object.assign(listeners(), { style: {} as Record<string, string>, remove: vi.fn(), getBoundingClientRect: () => ({ left: 0, top: 0, width: 800, height: 600 }) })
     dispose = vi.fn()
+    forceContextLoss = vi.fn()
     setPixelRatio = vi.fn()
     setSize = vi.fn()
     compileAsync = vi.fn(async () => {})
@@ -53,6 +54,9 @@ function tabHistory(win: ReturnType<typeof fake.listeners>) {
     get state() {
       return entries[at]
     },
+    get index() {
+      return at
+    },
     pushState(state: unknown) {
       entries.splice(at + 1, entries.length, state)
       at++
@@ -64,6 +68,13 @@ function tabHistory(win: ReturnType<typeof fake.listeners>) {
       setTimeout(() => {
         if (at === 0) return
         at--
+        win.dispatch('popstate')
+      }, 0)
+    },
+    forward() {
+      setTimeout(() => {
+        if (at === entries.length - 1) return
+        at++
         win.dispatch('popstate')
       }, 0)
     },
@@ -253,4 +264,120 @@ describe('the close views and the browser history', () => {
     expect(realm.place).toBe('rack')
     expect(tab.entries).toEqual([null, { sandoPlace: 'rack' }])
   })
+})
+
+// a reload, or a phone bringing back a tab it had dropped, while a close view
+// was open: the page loads anew on the step that close view took
+describe('a reload made in a close view', () => {
+  // the browser's own word on which steps are in this page: all of them, as after a reload of a step of this page
+  function sameDocument(same = true) {
+    vi.stubGlobal('navigation', {
+      get currentEntry() {
+        return { index: tab.index }
+      },
+      entries: () => tab.entries.map((_, i) => ({ sameDocument: i === 0 ? false : i === tab.index || same })),
+    })
+  }
+  async function reload() {
+    vi.resetModules()
+    const { Realm } = await import('./realm')
+    return new Realm(container(), { tier: 'high', reducedMotion: true })
+  }
+  // the tab came to the garden from another page, then went to the rack
+  function atTheRack() {
+    tab.replaceState({ page: 'before' })
+    tab.pushState(null)
+    tab.pushState({ sandoPlace: 'rack' })
+    sameDocument()
+  }
+
+  it('takes the step back, so the first back on the path leaves the garden', async () => {
+    atTheRack()
+    const realm = await reload()
+    expect(realm.place).toBe(null)
+    await popped()
+    expect(realm.place).toBe(null)
+    expect(tab.index).toBe(1)
+    expect(tab.state).toBe(null)
+  })
+
+  it('opens the close view again on forward, and back from it returns to the path', async () => {
+    atTheRack()
+    const realm = await reload()
+    await popped()
+    tab.forward()
+    await popped()
+    expect(realm.place).toBe('rack')
+    tab.back()
+    await popped()
+    expect(realm.place).toBe(null)
+    expect(tab.index).toBe(1)
+  })
+
+  it('gives a close view taken before the step is back a step of its own', async () => {
+    atTheRack()
+    const realm = await reload()
+    realm.focusLink(0)
+    expect(realm.place).toBe('rack')
+    await popped()
+    expect(realm.place).toBe('rack')
+    expect(tab.entries).toEqual([{ page: 'before' }, null, { sandoPlace: 'rack' }])
+    expect(tab.index).toBe(2)
+    win.dispatch('keydown', { key: 'Escape' })
+    await popped()
+    expect(realm.place).toBe(null)
+    expect(tab.index).toBe(1)
+  })
+
+  it('stays on the path when a close view is left before the step is back', async () => {
+    atTheRack()
+    const realm = await reload()
+    realm.visit('pond')
+    win.dispatch('keydown', { key: 'Escape' })
+    await popped()
+    expect(realm.place).toBe(null)
+    expect(tab.index).toBe(1)
+    expect(tab.state).toBe(null)
+  })
+
+  it('goes back only once when the scene is dropped before the step is back', async () => {
+    atTheRack()
+    const realm = await reload()
+    realm.visit('pond')
+    realm.dispose()
+    await popped()
+    expect(tab.index).toBe(1)
+  })
+
+  it('takes the step back again after a second reload in a close view', async () => {
+    atTheRack()
+    const first = await reload()
+    await popped()
+    first.visit('shrine')
+    expect(tab.index).toBe(2)
+    const realm = await reload()
+    await popped()
+    expect(realm.place).toBe(null)
+    expect(tab.index).toBe(1)
+    expect(tab.state).toBe(null)
+  })
+
+  // where going back would load the page again, or the browser cannot say, the page stays as it was
+  for (const how of ['another page', 'unknown'] as const) {
+    it(`leaves history where it is when the step before is ${how === 'unknown' ? 'not known to be' : 'in'} ${how === 'unknown' ? 'in this page' : 'another page'}`, async () => {
+      atTheRack()
+      if (how === 'unknown') vi.stubGlobal('navigation', undefined)
+      else sameDocument(false)
+      const realm = await reload()
+      await popped()
+      expect(realm.place).toBe(null)
+      expect(tab.index).toBe(2)
+      expect(tab.state).toBe(null)
+      realm.visit('pond')
+      win.dispatch('keydown', { key: 'Escape' })
+      await popped()
+      expect(realm.place).toBe(null)
+      expect(tab.index).toBe(2)
+    })
+  }
 })
