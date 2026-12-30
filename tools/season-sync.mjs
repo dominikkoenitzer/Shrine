@@ -94,7 +94,7 @@ export function issueFor(result, main = 'main', remote = 'origin') {
         '',
         ...result.files.map((file) => `- \`${file}\``),
         '',
-        `To resolve: in the ${result.branch} worktree, \`git fetch ${remote}\`, \`git merge ${remote}/${main}\`, settle the files, then push. Changes to shared code belong on ${main} first.`,
+        `To resolve: in the ${result.branch} worktree, \`git pull --no-rebase\`, \`git merge ${remote}/${main}\`, settle the files, then push. Changes to shared code belong on ${main} first.`,
       ].join('\n'),
     }
   }
@@ -106,8 +106,8 @@ export function issueFor(result, main = 'main', remote = 'origin') {
     // the sync cannot tell a season taken out from main's own fix inside a season still on main; the person can
     const branch = result.branch
     const steps = [
-      `If ${branch} was taken out of ${main}, keep its work: in the ${branch} worktree, \`git fetch ${remote}\`, \`git merge --no-ff --no-commit ${remote}/${main}\`, \`git checkout HEAD -- src/realm/seasons/${branch}\` (and \`public/realm/seasons/${branch}\` if it has one), commit and push.`,
-      `If ${branch} is still on ${main} and ${main} changed these files, keep ${main}'s change: in the ${branch} worktree, \`git fetch ${remote}\`, \`git merge ${remote}/${main}\`, then push.`,
+      `If ${branch} was taken out of ${main}, keep its work: in the ${branch} worktree, \`git pull --no-rebase\`, \`git merge --no-ff --no-commit ${remote}/${main}\`, \`git checkout HEAD -- src/realm/seasons/${branch}\` (and \`public/realm/seasons/${branch}\` if it has one), commit and push.`,
+      `If ${branch} is still on ${main} and ${main} changed these files, keep ${main}'s change: in the ${branch} worktree, \`git pull --no-rebase\`, \`git merge ${remote}/${main}\`, then push.`,
     ]
     return { title, body: [body, '', ...steps].join('\n') }
   }
