@@ -462,6 +462,8 @@ export class Realm {
       if (place) this.visit(place)
       return
     }
+    // a click while the eyes are still flying to a close view belongs to the one that sent them
+    if (this.look.closeness < 1) return
     if (at === 'rack') {
       for (const part of this.parts) if (isInteractive(part) && part.tap(ray, touch)) return
     }
