@@ -81,7 +81,7 @@ function rendererName(renderer: THREE.WebGLRenderer): string {
 // the first scene of this page load; scenes built again later are not
 let firstScene = true
 
-// whether the history step before this one is in this same page, so going back to it loads nothing
+// whether the history step before this one is in this same page: after a reload going back to it loads nothing, in a tab the browser restored it loads the page once more
 function backStaysInPage(): boolean {
   const nav = (globalThis as { navigation?: Navigation }).navigation
   const at = nav?.currentEntry?.index ?? -1
@@ -273,7 +273,7 @@ export class Realm {
     window.addEventListener('popstate', this.onPopState)
     // a reload in a close view keeps its history step, but the page opens on the path
     if ((history.state as { sandoPlace?: string } | null)?.sandoPlace) {
-      // the first scene takes the step back where that loads nothing, or the first back would stay on the path; forward still opens it
+      // the first scene takes the step back where it is in this page, or the first back would stay on the path; forward still opens it
       if (firstScene && backStaysInPage()) {
         this.settling = true
         history.back()
