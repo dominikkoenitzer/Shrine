@@ -134,3 +134,38 @@ describe('the frame cap on a fast screen', () => {
     realm.dispose()
   })
 })
+
+describe('a device too slow for the scene even at the lowest scale', () => {
+  // frames of 120 ms, whose GPU time is 120 ms too: about 8 a second, well under the 14 the scene needs
+  async function slowRealm(onTooSlow: () => void) {
+    const { realm } = await readyRealm({ timer: (into) => void into.push(120), onTooSlow })
+    const sample = (realm as unknown as { sampleFrame(raw: number): void }).sampleFrame.bind(realm)
+    const frames = (ms: number) => {
+      for (let t = 0; t < ms; t += 120) {
+        now += 120
+        sample(0.12)
+      }
+    }
+    return { realm, frames }
+  }
+
+  it('is told so once, after its second slow window in the first half minute', async () => {
+    const onTooSlow = vi.fn()
+    const { realm, frames } = await slowRealm(onTooSlow)
+    frames(2400)
+    expect(onTooSlow).not.toHaveBeenCalled()
+    frames(2400)
+    expect(onTooSlow).toHaveBeenCalledOnce()
+    realm.dispose()
+  })
+
+  it('is not told so for a slow spell after the first half minute', async () => {
+    const onTooSlow = vi.fn()
+    const { realm, frames } = await slowRealm(onTooSlow)
+    now = 30000
+    Object.assign(realm, { windowStart: now })
+    frames(10000)
+    expect(onTooSlow).not.toHaveBeenCalled()
+    realm.dispose()
+  })
+})
