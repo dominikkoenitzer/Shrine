@@ -53,6 +53,8 @@ export default function Sando() {
   const containerRef = useRef<HTMLDivElement>(null)
   const realmRef = useRef<Realm | null>(null)
   const posterRef = useRef<HTMLImageElement>(null)
+  // the written link that holds keyboard focus and the scene told of it, for a scene that is built after it took it
+  const focusedRef = useRef<{ index: number; told: Realm | null } | null>(null)
   const [noScene, setNoScene] = useState(() => !supportsWebGL2())
   const [sound, setSound] = useState(false)
   // the one hint: shown once the garden is there, gone at the first look
@@ -136,6 +138,9 @@ export default function Sando() {
         if (new URLSearchParams(location.search).has('debug')) window.__realm = realm
         prepareIsland(realm.tier)
         await realm.start(buildIsland)
+        // a link focused before its plaque was built, or kept across a rebuild, turns it now; a visitor who left the rack stays where they went
+        const focused = focusedRef.current
+        if (!cancelled && focused && (focused.told !== realm || realm.place === 'rack')) realm.focusLink(focused.index)
       } catch (err) {
         console.error(err)
         // a scene built again since then keeps its own reference
@@ -145,6 +150,8 @@ export default function Sando() {
     })()
     return () => {
       cancelled = true
+      // a scene built again opens at the rack for a focused link only if this one was there
+      if (realm && realm.place !== 'rack') focusedRef.current = null
       realm?.dispose()
       realmRef.current = null
     }
@@ -184,9 +191,13 @@ export default function Sando() {
               rel="noopener noreferrer"
               onFocus={() => {
                 // a keyboard visitor is taken to the rack and sees the plaque turn
+                focusedRef.current = { index: i, told: realmRef.current }
                 realmRef.current?.focusLink(i)
               }}
-              onBlur={() => realmRef.current?.focusLink(null)}
+              onBlur={() => {
+                focusedRef.current = null
+                realmRef.current?.focusLink(null)
+              }}
             >
               {l.name}
             </a>
