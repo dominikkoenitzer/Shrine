@@ -42,3 +42,39 @@ describe('a touch tap on another plaque while one is turned', () => {
     expect(open).toHaveBeenCalledWith('https://example.invalid/b', '_blank', 'noopener,noreferrer')
   })
 })
+
+describe('a plaque that has opened its link by touch', () => {
+  it('does not stay facing the visitor unarmed, so the next tap after coming back does what it shows', () => {
+    const open = vi.fn()
+    vi.stubGlobal('window', { open })
+    const plaque = { link: { name: 'Portfolio', href: 'https://example.invalid/' }, pivot: new THREE.Object3D() }
+    const rack = Object.create(EmaRack.prototype) as EmaRack
+    Object.assign(rack, { plaques: [plaque], kicks: [], armed: null, hovered: null, focused: null, planeX: () => null, localX: () => 0, pick: () => plaque })
+    const inner = rack as unknown as { hovered: unknown; armed: unknown }
+    const ray = new THREE.Ray()
+    rack.tap(ray, true)
+    rack.tap(ray, true)
+    expect(open).toHaveBeenCalledOnce()
+    // a plaque that faces the visitor is one a tap opens
+    expect(inner.hovered === plaque && inner.armed !== plaque).toBe(false)
+    // back from the new tab: the first tap turns it again, the second opens it again
+    rack.tap(ray, true)
+    expect(open).toHaveBeenCalledOnce()
+    expect(inner.hovered).toBe(plaque)
+    rack.tap(ray, true)
+    expect(open).toHaveBeenCalledTimes(2)
+  })
+
+  it('leaves a mouse click as it was: the plaque under the pointer opens at once, every time', () => {
+    const open = vi.fn()
+    vi.stubGlobal('window', { open })
+    const plaque = { link: { name: 'Portfolio', href: 'https://example.invalid/' }, pivot: new THREE.Object3D() }
+    const rack = Object.create(EmaRack.prototype) as EmaRack
+    Object.assign(rack, { plaques: [plaque], kicks: [], armed: null, hovered: plaque, focused: null, planeX: () => null, localX: () => 0, pick: () => plaque })
+    const ray = new THREE.Ray()
+    rack.tap(ray, false)
+    rack.tap(ray, false)
+    expect(open).toHaveBeenCalledTimes(2)
+    expect((rack as unknown as { hovered: unknown }).hovered).toBe(plaque)
+  })
+})

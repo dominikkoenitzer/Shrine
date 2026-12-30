@@ -379,14 +379,15 @@ export class Realm {
     const d = this.drag
     if (d) {
       // a press that travels is a drag: it turns the head
-      if (!d.moved && Math.hypot(e.clientX - d.x, e.clientY - d.y) > 8) {
-        d.moved = true
-        this.opts.onMove?.()
+      if (!d.moved && Math.hypot(e.clientX - d.x, e.clientY - d.y) > 8) d.moved = true
+      if (d.moved) {
+        // only a look at the garden itself counts, not one over the start picture
+        if (this.ready) this.opts.onMove?.()
+        this.look.dragBy(-(e.clientX - this.lastX) / Math.max(1, r.width), (e.clientY - this.lastY) / Math.max(1, r.height))
       }
-      if (d.moved) this.look.dragBy(-(e.clientX - this.lastX) / Math.max(1, r.width), (e.clientY - this.lastY) / Math.max(1, r.height))
     } else if (this.mouse) {
       this.look.setAim(this.pointerNdc.x, this.pointerNdc.y)
-      if (Math.abs(this.pointerNdc.x) > 0.3) this.opts.onMove?.()
+      if (this.ready && Math.abs(this.pointerNdc.x) > 0.3) this.opts.onMove?.()
     }
     const span = e.timeStamp - this.lastT
     if (span > 0) this.dragVx = this.dragVx * 0.5 + ((e.clientX - this.lastX) / span) * 0.5
@@ -461,6 +462,8 @@ export class Realm {
       if (place) this.visit(place)
       return
     }
+    // a click while the eyes are still flying to a close view belongs to the one that sent them
+    if (this.look.closeness < 1) return
     if (at === 'rack') {
       for (const part of this.parts) if (isInteractive(part) && part.tap(ray, touch)) return
     }

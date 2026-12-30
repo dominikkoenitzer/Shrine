@@ -203,3 +203,99 @@ describe('a touch the browser takes away', () => {
     expect(tap).not.toHaveBeenCalled()
   })
 })
+
+describe('the mouse moving while the garden loads', () => {
+  it('does not count as the first look, so the hint still shows once the garden is there', async () => {
+    const { Realm } = await import('./realm')
+    const onMove = vi.fn()
+    const realm = new Realm(container(), { tier: 'phone', reducedMotion: true, onMove })
+    const el = (realm as unknown as { renderer: { domElement: ReturnType<typeof fake.listeners> & Record<string, unknown> } }).renderer.domElement
+    el.getBoundingClientRect = () => ({ left: 0, top: 0, width: 390, height: 844 })
+    const mouse = { pointerType: 'mouse', pointerId: 1, isPrimary: true, button: 0, clientY: 300 }
+    // toward the right edge over the start picture, then a drag across it
+    el.dispatch('pointermove', { ...mouse, clientX: 380, timeStamp: 0 })
+    el.dispatch('pointerdown', { ...mouse, clientX: 380, timeStamp: 10 })
+    el.dispatch('pointermove', { ...mouse, clientX: 300, timeStamp: 20 })
+    el.dispatch('pointerup', { ...mouse, clientX: 300, timeStamp: 30 })
+    expect(onMove).not.toHaveBeenCalled()
+    // once the garden is there the same move is a look
+    ;(realm as unknown as { ready: boolean }).ready = true
+    el.dispatch('pointermove', { ...mouse, clientX: 385, timeStamp: 40 })
+    expect(onMove).toHaveBeenCalled()
+  })
+
+  it('counts a drag begun while loading as a look once the garden is there', async () => {
+    const { Realm } = await import('./realm')
+    const onMove = vi.fn()
+    const realm = new Realm(container(), { tier: 'phone', reducedMotion: true, onMove })
+    const el = (realm as unknown as { renderer: { domElement: ReturnType<typeof fake.listeners> & Record<string, unknown> } }).renderer.domElement
+    el.getBoundingClientRect = () => ({ left: 0, top: 0, width: 390, height: 844 })
+    const touch = { pointerType: 'touch', pointerId: 1, isPrimary: true, button: 0, clientY: 300 }
+    el.dispatch('pointerdown', { ...touch, clientX: 100, timeStamp: 0 })
+    el.dispatch('pointermove', { ...touch, clientX: 150, timeStamp: 10 })
+    expect(onMove).not.toHaveBeenCalled()
+    ;(realm as unknown as { ready: boolean }).ready = true
+    el.dispatch('pointermove', { ...touch, clientX: 200, timeStamp: 20 })
+    expect(onMove).toHaveBeenCalled()
+  })
+})
+
+describe('a second click while the eyes are still on their way', () => {
+  async function flying(place: 'rack' | 'pond' | 'shrine') {
+    const back = vi.fn()
+    const steps: { state: unknown } = { state: null }
+    vi.stubGlobal('history', { get state() { return steps.state }, pushState: (s: unknown) => (steps.state = s), replaceState: (s: unknown) => (steps.state = s), back })
+    const { Realm } = await import('./realm')
+    const realm = new Realm(container(), { tier: 'phone', reducedMotion: false })
+    const el = (realm as unknown as { renderer: { domElement: ReturnType<typeof fake.listeners> & Record<string, unknown> } }).renderer.domElement
+    el.getBoundingClientRect = () => ({ left: 0, top: 0, width: 390, height: 844 })
+    const inner = realm as unknown as { ready: boolean; parts: unknown[]; look: { update(dt: number): unknown } }
+    inner.ready = true
+    const tap = vi.fn(() => true)
+    const ring = vi.fn()
+    inner.parts.push({ object: new THREE.Object3D(), update() {}, dispose() {}, hover() {}, pointing: false, tap })
+    inner.parts.push({ kind: 'Shrine', object: new THREE.Object3D(), update() {}, dispose() {}, ring })
+    // the first click picked the place and the flight began
+    realm.visit(place)
+    const click = (pointerType: string, clientX: number, clientY: number) => {
+      el.dispatch('pointerdown', { pointerType, pointerId: 1, isPrimary: true, button: 0, clientX, clientY, timeStamp: 0 })
+      el.dispatch('pointerup', { pointerType, pointerId: 1, isPrimary: true, button: 0, clientX, clientY, timeStamp: 10 })
+    }
+    return { realm, back, tap, ring, click, land: () => inner.look.update(2) }
+  }
+
+  it('does not fly back home from the pond, the rack or the shrine', async () => {
+    for (const place of ['rack', 'pond', 'shrine'] as const) {
+      for (const pointer of ['mouse', 'touch']) {
+        const { realm, back, click } = await flying(place)
+        click(pointer, 10, 20)
+        expect(back, `${pointer} at ${place}`).not.toHaveBeenCalled()
+        expect(realm.place).toBe(place)
+      }
+    }
+  })
+
+  it('opens no plaque and rings no bell before the view has landed', async () => {
+    const rack = await flying('rack')
+    rack.click('mouse', 195, 300)
+    expect(rack.tap).not.toHaveBeenCalled()
+    const shrine = await flying('shrine')
+    shrine.click('mouse', 195, 300)
+    expect(shrine.ring).not.toHaveBeenCalled()
+  })
+
+  it('leaves the landed close view as before: plaques open, the bell rings, a click elsewhere goes home', async () => {
+    const rack = await flying('rack')
+    rack.land()
+    rack.click('mouse', 195, 300)
+    expect(rack.tap).toHaveBeenCalledOnce()
+    const shrine = await flying('shrine')
+    shrine.land()
+    shrine.click('mouse', 195, 300)
+    expect(shrine.ring).toHaveBeenCalledOnce()
+    const pond = await flying('pond')
+    pond.land()
+    pond.click('touch', 10, 20)
+    expect(pond.back).toHaveBeenCalledOnce()
+  })
+})
