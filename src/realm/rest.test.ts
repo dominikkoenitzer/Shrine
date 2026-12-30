@@ -96,6 +96,8 @@ class FakeAudio {
   destination = {}
   oscillators = 0
   steps = 0
+  state = 'running'
+  addEventListener() {}
   get currentTime() {
     return now / 1000
   }
