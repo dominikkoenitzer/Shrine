@@ -203,3 +203,39 @@ describe('a touch the browser takes away', () => {
     expect(tap).not.toHaveBeenCalled()
   })
 })
+
+describe('the mouse moving while the garden loads', () => {
+  it('does not count as the first look, so the hint still shows once the garden is there', async () => {
+    const { Realm } = await import('./realm')
+    const onMove = vi.fn()
+    const realm = new Realm(container(), { tier: 'phone', reducedMotion: true, onMove })
+    const el = (realm as unknown as { renderer: { domElement: ReturnType<typeof fake.listeners> & Record<string, unknown> } }).renderer.domElement
+    el.getBoundingClientRect = () => ({ left: 0, top: 0, width: 390, height: 844 })
+    const mouse = { pointerType: 'mouse', pointerId: 1, isPrimary: true, button: 0, clientY: 300 }
+    // toward the right edge over the start picture, then a drag across it
+    el.dispatch('pointermove', { ...mouse, clientX: 380, timeStamp: 0 })
+    el.dispatch('pointerdown', { ...mouse, clientX: 380, timeStamp: 10 })
+    el.dispatch('pointermove', { ...mouse, clientX: 300, timeStamp: 20 })
+    el.dispatch('pointerup', { ...mouse, clientX: 300, timeStamp: 30 })
+    expect(onMove).not.toHaveBeenCalled()
+    // once the garden is there the same move is a look
+    ;(realm as unknown as { ready: boolean }).ready = true
+    el.dispatch('pointermove', { ...mouse, clientX: 385, timeStamp: 40 })
+    expect(onMove).toHaveBeenCalled()
+  })
+
+  it('counts a drag begun while loading as a look once the garden is there', async () => {
+    const { Realm } = await import('./realm')
+    const onMove = vi.fn()
+    const realm = new Realm(container(), { tier: 'phone', reducedMotion: true, onMove })
+    const el = (realm as unknown as { renderer: { domElement: ReturnType<typeof fake.listeners> & Record<string, unknown> } }).renderer.domElement
+    el.getBoundingClientRect = () => ({ left: 0, top: 0, width: 390, height: 844 })
+    const touch = { pointerType: 'touch', pointerId: 1, isPrimary: true, button: 0, clientY: 300 }
+    el.dispatch('pointerdown', { ...touch, clientX: 100, timeStamp: 0 })
+    el.dispatch('pointermove', { ...touch, clientX: 150, timeStamp: 10 })
+    expect(onMove).not.toHaveBeenCalled()
+    ;(realm as unknown as { ready: boolean }).ready = true
+    el.dispatch('pointermove', { ...touch, clientX: 200, timeStamp: 20 })
+    expect(onMove).toHaveBeenCalled()
+  })
+})
