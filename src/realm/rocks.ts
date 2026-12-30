@@ -46,7 +46,7 @@ const files = new Map<string, ReturnType<GLTFLoader['loadAsync']>>()
 function fetchScan(name: string): ReturnType<GLTFLoader['loadAsync']> {
   let p = files.get(name)
   if (!p) {
-    p = inTurn(SCANS_RANK, () => loader.loadAsync(`/realm/models/${name}.glb`))
+    p = inTurn(SCANS_RANK, (answered) => loader.loadAsync(`/realm/models/${name}.glb`, answered))
     files.set(name, p)
   }
   return p
