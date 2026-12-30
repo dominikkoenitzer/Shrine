@@ -114,6 +114,38 @@ describe('syncSeasons', { timeout: 30_000 }, () => {
     expect(tip(remote, 'halloween')).toBe(raced)
   })
 
+  it('opens no issue for a push that lost the race, in either order', () => {
+    for (const hook of ['pre-push', 'post-merge']) {
+      const { remote, clone } = setUp()
+      commit(clone, { 'src/realm/pond.ts': 'pond, fixed\n' }, 'fix')
+      git(clone, 'push', '--quiet', 'origin', 'main')
+      const theirs = other(remote)
+      git(theirs, 'checkout', '--quiet', 'halloween')
+      const raced = commit(theirs, { 'src/realm/seasons/halloween/late.ts': 'late\n' }, 'late')
+      const to = theirs.replace(/\\/g, '/')
+      write(clone, `.git/hooks/${hook}`, `#!/bin/sh\nunset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE\ngit -C "${to}" push --quiet origin halloween\n`, 0o755)
+      const [result] = syncSeasons({ cwd: clone, branches: ['halloween'] })
+      expect(result.status, hook).toBe('failed')
+      expect(issueFor(result), hook).toBeNull()
+      expect(tip(remote, 'halloween'), hook).toBe(raced)
+    }
+  })
+
+  it('gives a push the remote turns down its own issue, apart from a conflict', () => {
+    const { remote, clone } = setUp()
+    commit(clone, { 'src/realm/pond.ts': 'pond, fixed\n' }, 'fix')
+    git(clone, 'push', '--quiet', 'origin', 'main')
+    const before = tip(remote, 'halloween')
+    write(remote, 'hooks/pre-receive', '#!/bin/sh\necho turned down by the remote >&2\nexit 1\n', 0o755)
+    const [result] = syncSeasons({ cwd: clone, branches: ['halloween'] })
+    expect(result.status).toBe('failed')
+    expect(tip(remote, 'halloween')).toBe(before)
+    const issue = issueFor(result)
+    expect(issue).not.toBeNull()
+    expect(issue.title).not.toBe(issueFor({ branch: 'halloween', status: 'conflict', files: ['src/realm/pond.ts'] }).title)
+    expect(issue.title).toContain('halloween')
+  })
+
   it('reports a merge that fails without a conflict as failed, with the reason', () => {
     const { remote, clone } = setUp()
     commit(clone, { 'src/realm/pond.ts': 'pond, fixed\n' }, 'fix')

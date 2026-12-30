@@ -91,7 +91,8 @@ function backStaysInPage(): boolean {
 // Frame rates: never above 60, even on fast screens; 30 when the screen holds
 // still, and always on phones, where the battery and the heat matter more
 // than the last bit of smoothness; nothing at all once the window has been
-// in the background for a while and nobody touches it.
+// in the background for a while and nobody touches it, but for one after the
+// canvas was cleared.
 const MAX_FPS = 60
 const CALM_FPS = 30
 const IDLE_AFTER_MS = 12000
@@ -104,6 +105,11 @@ const DPR_CAP: Record<Tier, number> = { ultra: 1.5, high: 1.25, phone: 1.6 }
 // and a budget of drawn pixels for the lighter tiers; a strong desktop draws
 // at its native resolution, and the frame cap below is what spares its GPU
 const PIXEL_BUDGET: Record<Tier, number> = { ultra: Infinity, high: 2560 * 1440, phone: 1300 * 600 }
+
+// the wind's strength at a time, 0..1, for the grass and the sound
+function gust(t: number): number {
+  return 0.5 + 0.5 * Math.sin(t * 0.13) * Math.sin(t * 0.07 + 2.0)
+}
 
 // the low afternoon sun
 const SUN_EARLY = new THREE.Color(1.0, 0.76, 0.5)
@@ -161,6 +167,8 @@ export class Realm {
   private windowCalm = false
   private pixel = new Uint8Array(4)
   private lastDraw = 0
+  // the canvas was cleared (a new size, a GPU back): drawn once even at rest
+  private stale = false
   private lastInput = 0
   private readyAt = 0
   private shown = true
@@ -345,6 +353,7 @@ export class Realm {
     if (this.disposed) return
     // three.js uploads what it holds a copy of; what the GPU drew itself is gone and is drawn again
     this.renderer.shadowMap.needsUpdate = true
+    this.stale = true
     if (this.sky) {
       this.sky.relight()
       this.scene.environment = this.sky.environment
@@ -576,6 +585,7 @@ export class Realm {
     this.dpr = Math.min(window.devicePixelRatio || 1, DPR_CAP[this.tier], budget) * this.dprScale
     this.renderer.setPixelRatio(this.dpr)
     this.renderer.setSize(w, h, false)
+    this.stale = true
     this.renderer.domElement.style.width = '100%'
     this.renderer.domElement.style.height = '100%'
     this.pipeline.setSize(w, h, this.dpr)
@@ -896,7 +906,15 @@ export class Realm {
     if (this.ready && !UNCAPPED) {
       const quiet = now - this.lastInput
       const settled = quiet > IDLE_AFTER_MS && this.look.settled
-      if (!document.hasFocus() && quiet > ASLEEP_AFTER_MS) return
+      // the rest counts from the garden showing too: a scene built anew late in the page's life still shows it
+      if (!document.hasFocus() && quiet > ASLEEP_AFTER_MS && now - this.readyAt > ASLEEP_AFTER_MS && !this.stale) {
+        // nothing is drawn at rest, but the sound that plays goes on as before
+        if (this.ambience.on) {
+          this.clock.update()
+          this.ambience.update(Math.min(this.clock.getDelta(), 1 / 20), this.camera.position, gust(this.clock.getElapsed()))
+        }
+        return
+      }
       this.calm = this.tier === 'phone' || settled
       // hold the beat: a 144 Hz screen alternates gaps of two and three
       // refreshes instead of dropping to 48 frames a second
@@ -910,6 +928,7 @@ export class Realm {
     const dt = Math.min(raw, 1 / 20)
     const t = this.clock.getElapsed()
     this.sampleFrame(raw)
+    this.stale = false
 
     // Until the island is built and its programs compiled draw only a warm
     // dark. Drawing the scene now would
@@ -977,7 +996,7 @@ export class Realm {
     }
 
     realmUniforms.uTime.value = t
-    realmUniforms.uGust.value = 0.5 + 0.5 * Math.sin(t * 0.13) * Math.sin(t * 0.07 + 2.0)
+    realmUniforms.uGust.value = gust(t)
 
     // the sun sinks through the walk; a season may set its own hour
     const light = dress()?.light
