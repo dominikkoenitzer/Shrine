@@ -1,4 +1,6 @@
+import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
+import { fileURLToPath } from 'node:url'
 import { afterEach, describe, expect, it } from 'vitest'
 
 import { cleanUp, commit, git, remoteAndClone } from './git-fixture.mjs'
@@ -179,6 +181,34 @@ describe('checkScope', { timeout: 30_000 }, () => {
     git(clone, 'checkout', '--quiet', '--orphan', 'stray')
     commit(clone, { 'src/realm/seasons/halloween/index.ts': 'alone\n' }, 'alone')
     expect(() => checkScope({ cwd: clone, season: 'halloween' })).toThrow(/no common history/)
+  })
+})
+
+// the check as CI runs it: the script itself, judged by its exit code
+describe('the check run from the command line', { timeout: 30_000 }, () => {
+  const script = fileURLToPath(new URL('./season-scope.mjs', import.meta.url))
+  // a local run on the branch, without the variables of the CI run these tests may be in
+  function runScope(cwd) {
+    const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('GITHUB_')))
+    return spawnSync(process.execPath, [script], { cwd, env, encoding: 'utf8' })
+  }
+
+  it('exits non-zero for a branch that changes shared code', () => {
+    const { clone } = remoteAndClone()
+    git(clone, 'checkout', '--quiet', '-b', 'halloween')
+    commit(clone, { 'src/realm/pond.ts': 'pond, changed\n', 'src/realm/seasons/halloween/index.ts': 'more dress\n' }, 'reach out')
+    const run = runScope(clone)
+    expect(run.stderr).toMatch(/src\/realm\/pond.ts: outside/)
+    expect(run.status).not.toBe(0)
+  })
+
+  it('exits 0 for a branch that stays in its folders', () => {
+    const { clone } = remoteAndClone()
+    git(clone, 'checkout', '--quiet', '-b', 'halloween')
+    commit(clone, { 'src/realm/seasons/halloween/index.ts': 'more dress\n' }, 'dress')
+    const run = runScope(clone)
+    expect(run.stdout).toMatch(/halloween stays inside its folders/)
+    expect(run.status).toBe(0)
   })
 })
 
