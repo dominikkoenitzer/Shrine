@@ -192,6 +192,10 @@ async function mount(): Promise<void> {
 
 const soundSwitch = () => dom.all(container).find((el) => el.tagName === 'BUTTON') ?? null
 const fallback = () => dom.all(container).some((el) => el.tagName === 'MAIN' && el.getAttribute('class') === 'sando-fallback')
+const press = (key: string, more: Partial<KeyboardEvent> = {}) => {
+  const e = { key, code: key.toLowerCase() === 'm' ? 'KeyM' : '', repeat: false, ctrlKey: false, metaKey: false, altKey: false, shiftKey: false, ...more }
+  for (const l of dom.window.listeners.get('keydown') ?? []) l.fn(e)
+}
 
 beforeEach(() => {
   scene.realms.length = 0
@@ -257,5 +261,33 @@ describe('the page and the scene it starts', () => {
     await mount()
     expect(fallback()).toBe(true)
     expect(soundSwitch()).toBe(null)
+  })
+})
+
+describe('the M key on the page', () => {
+  it('leaves the sound alone for a held M and for M with a modifier, and switches it for a plain M', async () => {
+    await mount()
+    const realm = scene.realms[0]!
+    press('m', { repeat: true })
+    press('m', { ctrlKey: true })
+    press('m', { metaKey: true })
+    press('m', { altKey: true })
+    await act(async () => {})
+    expect(realm.setSound).not.toHaveBeenCalled()
+    expect(soundSwitch()!.getAttribute('aria-pressed')).toBe('false')
+    await act(async () => press('m'))
+    expect(realm.setSound).toHaveBeenCalledTimes(1)
+    expect(realm.setSound).toHaveBeenLastCalledWith(true)
+    expect(soundSwitch()!.getAttribute('aria-pressed')).toBe('true')
+  })
+
+  it('does not flicker the sound while M is held down', async () => {
+    await mount()
+    const realm = scene.realms[0]!
+    await act(async () => press('m'))
+    for (let i = 0; i < 5; i++) press('m', { repeat: true })
+    await act(async () => {})
+    expect(realm.setSound).toHaveBeenCalledTimes(1)
+    expect(soundSwitch()!.getAttribute('aria-pressed')).toBe('true')
   })
 })
