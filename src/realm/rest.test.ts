@@ -79,6 +79,54 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
+// a recording stand-in for the browser's audio: counts the drops (each a short oscillator) and the level changes
+class FakeAudio {
+  sampleRate = 8000
+  destination = {}
+  oscillators = 0
+  steps = 0
+  get currentTime() {
+    return now / 1000
+  }
+  private param() {
+    return { value: 0, setTargetAtTime: () => void this.steps++, setValueAtTime() {}, linearRampToValueAtTime() {}, exponentialRampToValueAtTime() {}, cancelScheduledValues() {} }
+  }
+  private node<T extends object>(extra: T) {
+    return { connect: (next: unknown) => next, ...extra }
+  }
+  windSteps() {
+    return this.steps
+  }
+  createGain() {
+    return this.node({ gain: this.param() })
+  }
+  createBiquadFilter() {
+    return this.node({ type: '', frequency: this.param(), Q: this.param() })
+  }
+  createStereoPanner() {
+    return this.node({ pan: this.param() })
+  }
+  createOscillator() {
+    this.oscillators++
+    return this.node({ frequency: this.param(), start() {}, stop() {} })
+  }
+  createBufferSource() {
+    return this.node({ buffer: null, loop: false, playbackRate: this.param(), start() {} })
+  }
+  createBuffer(_channels: number, length: number, rate: number) {
+    return { duration: length / rate, getChannelData: () => new Float32Array(length) }
+  }
+  resume() {
+    return Promise.resolve()
+  }
+  suspend() {
+    return Promise.resolve()
+  }
+  close() {
+    return Promise.resolve()
+  }
+}
+
 // the screen's refreshes, at 60 a second, for so many seconds
 function run(seconds: number): void {
   for (let i = 0; i < seconds * 60; i++) {
@@ -166,6 +214,26 @@ describe('a garden left alone in a window without focus', () => {
     doc.dispatch('visibilitychange')
     run(2)
     expect(drawn).toHaveBeenCalledTimes(resting + 1)
+    realm.dispose()
+  })
+
+  it('keeps the water and the wind going with sound on, and still draws nothing', async () => {
+    const { realm, drawn } = await garden()
+    const audio = new FakeAudio()
+    ;(window as unknown as { AudioContext: unknown }).AudioContext = function () {
+      return audio
+    }
+    realm.setSound(true)
+    focused = false
+    run(61)
+    const resting = drawn.mock.calls.length
+    const drops = audio.oscillators
+    const steered = audio.windSteps()
+    run(20)
+    // drops keep falling and the wind keeps moving, as on a window in front
+    expect(audio.oscillators).toBeGreaterThan(drops + 2)
+    expect(audio.windSteps()).toBeGreaterThan(steered + 100)
+    expect(drawn).toHaveBeenCalledTimes(resting)
     realm.dispose()
   })
 

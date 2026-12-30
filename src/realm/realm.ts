@@ -106,6 +106,11 @@ const DPR_CAP: Record<Tier, number> = { ultra: 1.5, high: 1.25, phone: 1.6 }
 // at its native resolution, and the frame cap below is what spares its GPU
 const PIXEL_BUDGET: Record<Tier, number> = { ultra: Infinity, high: 2560 * 1440, phone: 1300 * 600 }
 
+// the wind's strength at a time, 0..1, for the grass and the sound
+function gust(t: number): number {
+  return 0.5 + 0.5 * Math.sin(t * 0.13) * Math.sin(t * 0.07 + 2.0)
+}
+
 // the low afternoon sun
 const SUN_EARLY = new THREE.Color(1.0, 0.76, 0.5)
 const SUN_LATE = new THREE.Color(1.0, 0.6, 0.32)
@@ -901,7 +906,14 @@ export class Realm {
     if (this.ready && !UNCAPPED) {
       const quiet = now - this.lastInput
       const settled = quiet > IDLE_AFTER_MS && this.look.settled
-      if (!document.hasFocus() && quiet > ASLEEP_AFTER_MS && !this.stale) return
+      if (!document.hasFocus() && quiet > ASLEEP_AFTER_MS && !this.stale) {
+        // nothing is drawn at rest, but the sound that plays goes on as before
+        if (this.ambience.on) {
+          this.clock.update()
+          this.ambience.update(Math.min(this.clock.getDelta(), 1 / 20), this.camera.position, gust(this.clock.getElapsed()))
+        }
+        return
+      }
       this.calm = this.tier === 'phone' || settled
       // hold the beat: a 144 Hz screen alternates gaps of two and three
       // refreshes instead of dropping to 48 frames a second
@@ -983,7 +995,7 @@ export class Realm {
     }
 
     realmUniforms.uTime.value = t
-    realmUniforms.uGust.value = 0.5 + 0.5 * Math.sin(t * 0.13) * Math.sin(t * 0.07 + 2.0)
+    realmUniforms.uGust.value = gust(t)
 
     // the sun sinks through the walk; a season may set its own hour
     const light = dress()?.light
