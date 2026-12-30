@@ -65,6 +65,7 @@ export class Ambience {
   private dropTimer = 0
   private steerTimer = 0
   private sleepTimer = 0
+  private stopTimer = 0
   private t = 0
   private pond = new THREE.Vector3((POND_BOUNDS.xMin + POND_BOUNDS.xMax) / 2, 0, (POND_BOUNDS.zMin + POND_BOUNDS.zMax) / 2)
   private fall = new THREE.Vector3(CASCADE.x, POND_LEVEL + 0.5, CASCADE.z)
@@ -110,7 +111,11 @@ export class Ambience {
     if (!Ctor) return
     const ctx = new Ctor()
     this.ctx = ctx
-    ctx.addEventListener('statechange', () => this.check(ctx))
+    // a phone may stop the sound just before it hides the page, which brings it back when shown again; only a stop that lasts turns it off
+    ctx.addEventListener('statechange', () => {
+      window.clearTimeout(this.stopTimer)
+      this.stopTimer = window.setTimeout(() => this.check(ctx), 1500)
+    })
     const master = ctx.createGain()
     master.gain.value = 0
     master.connect(ctx.destination)

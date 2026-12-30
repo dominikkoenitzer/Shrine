@@ -127,6 +127,8 @@ afterEach(() => {
 
 const container = () => ({ appendChild: vi.fn(), clientWidth: 800, clientHeight: 600 }) as unknown as HTMLElement
 const settled = () => new Promise((resolve) => setTimeout(resolve, 0))
+// a stop by the system counts once it has lasted a moment
+const lasted = () => new Promise((resolve) => setTimeout(resolve, 1600))
 
 // the page's switch: it reads what the presses returned, and off when the garden says the sound stopped
 async function garden() {
@@ -183,7 +185,7 @@ describe('the sound switch when the browser will not play', () => {
     await press()
     // a call comes in
     FakeAudioContext.last.set('interrupted')
-    await settled()
+    await lasted()
     expect(realm.sound).toBe(false)
     expect(stopped).toHaveBeenCalledOnce()
     expect(page.sound).toBe(false)
@@ -191,7 +193,7 @@ describe('the sound switch when the browser will not play', () => {
     expect(master().gain.setTargetAtTime.mock.lastCall?.[0]).toBe(0)
     // the call ends and the system starts the context again by itself
     FakeAudioContext.last.set('running')
-    await settled()
+    await lasted()
     expect(realm.sound).toBe(false)
     expect(master().gain.setTargetAtTime.mock.lastCall?.[0]).toBe(0)
     expect(stopped).toHaveBeenCalledOnce()
@@ -217,13 +219,42 @@ describe('the sound switch when the browser will not play', () => {
     realm.dispose()
   })
 
+  it('brings the sound back when the system stops it just before the page is hidden', async () => {
+    const { realm, page, stopped, press, hide } = await garden()
+    await press()
+    FakeAudioContext.last.set('interrupted')
+    await settled()
+    hide(true)
+    await lasted()
+    hide(false)
+    await settled()
+    expect(FakeAudioContext.last.state).toBe('running')
+    expect(realm.sound).toBe(true)
+    expect(page.sound).toBe(true)
+    expect(stopped).not.toHaveBeenCalled()
+    realm.dispose()
+  })
+
+  it('stays on when the system gives the sound back at once', async () => {
+    const { realm, page, stopped, press } = await garden()
+    await press()
+    FakeAudioContext.last.set('interrupted')
+    await settled()
+    FakeAudioContext.last.set('running')
+    await lasted()
+    expect(realm.sound).toBe(true)
+    expect(page.sound).toBe(true)
+    expect(stopped).not.toHaveBeenCalled()
+    realm.dispose()
+  })
+
   it('says nothing when the sound sleeps after being turned off', async () => {
     const { realm, stopped, press } = await garden()
     await press()
     await press()
     expect(realm.sound).toBe(false)
     FakeAudioContext.last.set('suspended')
-    await settled()
+    await lasted()
     expect(stopped).not.toHaveBeenCalled()
     realm.dispose()
     await settled()
@@ -238,7 +269,7 @@ describe('the sound switch when the browser will not play', () => {
     FakeAudioContext.holding = true
     await press()
     FakeAudioContext.last.set('suspended')
-    await settled()
+    await lasted()
     expect(realm.sound).toBe(true)
     for (const go of FakeAudioContext.held.splice(0)) go()
     await settled()
