@@ -63,7 +63,7 @@ export function syncSeasons({ cwd = process.cwd(), remote = 'origin', main = 'ma
       if (!changed.ok || own.length) {
         must(cwd, ['reset', '--quiet', '--hard', before])
         // a check that did not run is no leave to push
-        results.push({ branch, status: 'failed', reason: changed.ok ? `merging ${main} would change the season's own files: ${own.join(', ')}` : changed.err.trim() })
+        results.push(changed.ok ? { branch, status: 'failed', reason: `merging ${main} would change the season's own files: ${own.join(', ')}`, own } : { branch, status: 'failed', reason: changed.err.trim() })
         continue
       }
       // only if the branch is still where it was fetched: a push in between
@@ -85,7 +85,7 @@ export function syncSeasons({ cwd = process.cwd(), remote = 'origin', main = 'ma
 }
 
 // one issue per branch that needs a person: its title, and its body
-export function issueFor(result, main = 'main') {
+export function issueFor(result, main = 'main', remote = 'origin') {
   if (result.status === 'conflict') {
     return {
       title: `${main} does not merge into ${result.branch}`,
@@ -101,7 +101,15 @@ export function issueFor(result, main = 'main') {
   if (result.status === 'failed' && result.push === 'raced') return null
   if (result.status === 'failed') {
     const title = result.push === 'refused' ? `${main} merges into ${result.branch} but the push was turned down` : `${main} does not merge into ${result.branch}`
-    return { title, body: `The sync could not bring ${main} into ${result.branch}:\n\n\`\`\`\n${result.reason}\n\`\`\`` }
+    const body = `The sync could not bring ${main} into ${result.branch}:\n\n\`\`\`\n${result.reason}\n\`\`\``
+    if (!result.own) return { title, body }
+    // the sync cannot tell a season taken out from main's own fix inside a season still on main; the person can
+    const branch = result.branch
+    const steps = [
+      `If ${branch} was taken out of ${main}, keep its work: in the ${branch} worktree, \`git fetch ${remote}\`, \`git merge --no-ff --no-commit ${remote}/${main}\`, \`git checkout HEAD -- src/realm/seasons/${branch}\` (and \`public/realm/seasons/${branch}\` if it has one), commit and push.`,
+      `If ${branch} is still on ${main} and ${main} changed these files, keep ${main}'s change: in the ${branch} worktree, \`git fetch ${remote}\`, \`git merge ${remote}/${main}\`, then push.`,
+    ]
+    return { title, body: [body, '', ...steps].join('\n') }
   }
   return null
 }
@@ -122,7 +130,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     if (issues) {
       fs.mkdirSync(issues, { recursive: true })
       for (const result of results) {
-        const issue = issueFor(result, main)
+        const issue = issueFor(result, main, option('--remote', 'origin'))
         if (issue) fs.writeFileSync(path.join(issues, `${result.branch}.md`), `${issue.title}\n${issue.body}\n`)
       }
     }
