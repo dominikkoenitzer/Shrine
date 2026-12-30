@@ -43,9 +43,12 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           [ -f "$RUNNER_TEMP/seasons.json" ] || exit 0
+          # a start that fails leaves the other seasons to start and fails the step at the end
+          failed=0
           for branch in $(jq -r '.[] | select(.status == "merged") | .branch' "$RUNNER_TEMP/seasons.json"); do
-            gh workflow run ci.yml --ref "$branch"
+            gh workflow run ci.yml --ref "$branch" || failed=1
           done
+          exit "$failed"
 
       - name: Open an issue for each season left behind
         if: always()

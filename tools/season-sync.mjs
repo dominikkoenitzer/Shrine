@@ -69,7 +69,14 @@ export function syncSeasons({ cwd = process.cwd(), remote = 'origin', main = 'ma
       // only if the branch is still where it was fetched: a push in between
       // is never overwritten
       const push = run(cwd, ['push', '--quiet', '--porcelain', `--force-with-lease=refs/heads/${branch}:${before}`, remote, `${after}:refs/heads/${branch}`])
-      results.push(push.ok ? { branch, status: 'merged', commit: after } : { branch, status: 'failed', reason: (push.err || push.out).trim() })
+      if (push.ok) {
+        results.push({ branch, status: 'merged', commit: after })
+        continue
+      }
+      // a branch that moved since the fetch lost a race and is tried again on the next push to main; any other refusal needs a person
+      const now = run(cwd, ['ls-remote', remote, `refs/heads/${branch}`])
+      const raced = now.ok && now.out.split(/\s/)[0] !== before
+      results.push({ branch, status: 'failed', reason: (push.err || push.out).trim(), push: raced ? 'raced' : 'refused' })
     }
   } finally {
     must(cwd, ['checkout', '--quiet', back])
@@ -91,8 +98,10 @@ export function issueFor(result, main = 'main') {
       ].join('\n'),
     }
   }
+  if (result.status === 'failed' && result.push === 'raced') return null
   if (result.status === 'failed') {
-    return { title: `${main} does not merge into ${result.branch}`, body: `The sync could not bring ${main} into ${result.branch}:\n\n\`\`\`\n${result.reason}\n\`\`\`` }
+    const title = result.push === 'refused' ? `${main} merges into ${result.branch} but the push was turned down` : `${main} does not merge into ${result.branch}`
+    return { title, body: `The sync could not bring ${main} into ${result.branch}:\n\n\`\`\`\n${result.reason}\n\`\`\`` }
   }
   return null
 }
