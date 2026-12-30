@@ -1067,16 +1067,18 @@ export class Realm {
   }
 
   private sampleFrame(raw: number): void {
-    // a stall from a hidden tab or a background hitch says nothing about the GPU
-    if (raw > 0.25) return
-    this.frameTimes.push(raw * 1000)
-    if (this.frameTimes.length > 240) this.frameTimes.shift()
+    // a stall from a hidden tab or a background hitch says nothing about the GPU, but the window still closes on a device that never draws faster
+    const stall = raw > 0.25
+    if (!stall) {
+      this.frameTimes.push(raw * 1000)
+      if (this.frameTimes.length > 240) this.frameTimes.shift()
+    }
     if (!this.ready || UNCAPPED) return
-    this.paces.push((raw * 1000) / this.interval)
+    if (!stall) this.paces.push((raw * 1000) / this.interval)
     const source = this.costSource
     // fenced frames add their own cost as they are drawn
     if (source === 'timer') this.frameTimer!.collect(this.costs)
-    else if (source === 'gaps') this.costs.push(raw * 1000)
+    else if (source === 'gaps' && !stall) this.costs.push(raw * 1000)
     const timed = source !== 'gaps'
     // frame gaps at the calm rate say nothing about the full rate
     if (this.calm && this.tier !== 'phone') this.windowCalm = true
@@ -1086,7 +1088,7 @@ export class Realm {
     this.windowStart = now
     const costs = this.costs
     const calm = this.windowCalm
-    const pace = this.paces.reduce((sum, p) => sum + p, 0) / this.paces.length
+    const pace = this.paces.length ? this.paces.reduce((sum, p) => sum + p, 0) / this.paces.length : undefined
     this.costs = []
     this.paces = []
     this.windowCalm = false
@@ -1094,8 +1096,8 @@ export class Realm {
     const budget = this.frameBudget(timed)
     const p75 = percentile(costs, 0.75)
     // frames on time at the calm rate cannot show that a GPU time over the full rate's budget would keep up there
-    if (calm && p75 > budget * SLOW_RATIO && pace <= SLOW_RATIO) return
-    this.lastWindow = { p75: Math.round(p75 * 100) / 100, budget: Math.round(budget * 100) / 100, timed, pace: Math.round(pace * 100) / 100 }
+    if (calm && p75 > budget * SLOW_RATIO && pace !== undefined && pace <= SLOW_RATIO) return
+    this.lastWindow = { p75: Math.round(p75 * 100) / 100, budget: Math.round(budget * 100) / 100, timed, ...(pace === undefined ? {} : { pace: Math.round(pace * 100) / 100 }) }
     const next = stepScale(this.quality, this.lastWindow)
     // still far too slow at the lowest scale in the first half minute: this
     // device should not be asked to carry the scene at all
