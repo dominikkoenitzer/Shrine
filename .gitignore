@@ -37,3 +37,4 @@ coverage/
 .eslintcache
 .prettier-cache
 .vercel
+.lighthouseci
