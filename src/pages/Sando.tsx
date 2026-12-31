@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { CursorState, Realm } from '../realm/realm'
 import { LINKS } from '../links'
+import { canDrawScene } from '../realm/graphics'
 import { loadDress, posterFolder } from '../realm/season'
 import { isSoundKey, pressSound } from '../realm/soundSwitch'
 import './Sando.css'
@@ -10,14 +11,6 @@ import './Sando.css'
 // paints first. The links are written out for real below the canvas for
 // screen readers and keyboards; without WebGL, or on a device too weak to
 // carry the scene, they show over a still picture of the garden.
-
-function supportsWebGL2(): boolean {
-  try {
-    return !!document.createElement('canvas').getContext('webgl2')
-  } catch {
-    return false
-  }
-}
 
 declare global {
   interface Window {
@@ -55,7 +48,7 @@ export default function Sando() {
   const posterRef = useRef<HTMLImageElement>(null)
   // the written link that holds keyboard focus and the scene told of it, for a scene that is built after it took it
   const focusedRef = useRef<{ index: number; told: Realm | null } | null>(null)
-  const [noScene, setNoScene] = useState(() => !supportsWebGL2())
+  const [noScene, setNoScene] = useState(() => !canDrawScene())
   const [sound, setSound] = useState(false)
   // the one hint: shown once the garden is there, gone at the first look
   const [cue, setCue] = useState<'waiting' | 'shown' | 'gone'>('waiting')
