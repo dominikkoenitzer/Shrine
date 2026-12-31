@@ -90,7 +90,8 @@ const dom = vi.hoisted(() => {
       return this.attributes.has(name)
     }
     getContext() {
-      return {}
+      const { renderer } = window.graphics
+      return renderer === null ? null : { getExtension: () => ({ UNMASKED_RENDERER_WEBGL: 1 }), getParameter: () => renderer }
     }
   }
   const document = Object.assign(new FakeNode(9, '#document'), {
@@ -117,6 +118,7 @@ const dom = vi.hoisted(() => {
     location: { search: '' },
     HTMLIFrameElement: class {},
     media: {} as Record<string, boolean>,
+    graphics: { renderer: 'Mali-G78' as string | null },
     matchMedia: (query: string) => ({ matches: !!window.media[query] }),
     setTimeout: (fn: () => void, ms?: number) => setTimeout(fn, ms),
     clearTimeout: (id: ReturnType<typeof setTimeout>) => clearTimeout(id),
@@ -202,6 +204,8 @@ beforeEach(() => {
   scene.start = async () => {}
   scene.construct = () => {}
   dom.window.media = {}
+  dom.window.graphics.renderer = 'Mali-G78'
+  dom.window.location.search = ''
   vi.spyOn(console, 'error').mockImplementation(() => {})
 })
 
@@ -261,6 +265,23 @@ describe('the page and the scene it starts', () => {
     await mount()
     expect(fallback()).toBe(true)
     expect(soundSwitch()).toBe(null)
+  })
+})
+
+describe('a device without a graphics chip', () => {
+  it.each(['Google SwiftShader', 'llvmpipe (LLVM 19.1.7, 256 bits)', 'Microsoft Basic Render Driver', null])('gets the still picture and the links at once, without the scene: %s', async (renderer) => {
+    dom.window.graphics.renderer = renderer
+    await mount()
+    expect(fallback()).toBe(true)
+    expect(scene.realms).toHaveLength(0)
+  })
+
+  it('still builds the scene when the address forces its settings', async () => {
+    dom.window.graphics.renderer = 'Google SwiftShader'
+    dom.window.location.search = '?tier=phone'
+    await mount()
+    expect(fallback()).toBe(false)
+    expect(scene.realms).toHaveLength(1)
   })
 })
 
