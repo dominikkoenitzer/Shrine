@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { SOFTWARE, forcedTier, rendererName } from './graphics'
 import { Pipeline, type PostParams } from './post'
 import { buildSky, sunKnown, type SkyResult } from './sky'
 import { prefetchScans } from './rocks'
@@ -57,11 +58,11 @@ function isInteractive(p: RealmPart): p is RealmPart & Interactive {
 }
 
 export function detectTier(renderer: THREE.WebGLRenderer): Tier {
-  const forced = new URLSearchParams(location.search).get('tier')
-  if (forced === 'ultra' || forced === 'high' || forced === 'phone') return forced
-  const name = rendererName(renderer)
+  const forced = forcedTier()
+  if (forced) return forced
+  const name = rendererName(renderer.getContext())
   // no graphics chip at all: the scene would run on the processor
-  if (/SwiftShader|llvmpipe|softpipe|Software|Basic Render/i.test(name)) throw new Error(`software renderer: ${name}`)
+  if (SOFTWARE.test(name)) throw new Error(`software renderer: ${name}`)
   const coarse = window.matchMedia('(pointer: coarse)').matches
   if (coarse && Math.min(screen.width, screen.height) < 900) return 'phone'
   // a visitor saving data, or a small machine, gets the light settings
@@ -70,12 +71,6 @@ export function detectTier(renderer: THREE.WebGLRenderer): Tier {
   if ((nav.deviceMemory ?? 8) <= 4 || (nav.hardwareConcurrency || 8) <= 4) return 'phone'
   if (/RTX|RX [67]\d{3}|Radeon Pro|Apple M\d (Pro|Max|Ultra)/i.test(name)) return 'ultra'
   return 'high'
-}
-
-function rendererName(renderer: THREE.WebGLRenderer): string {
-  const gl = renderer.getContext()
-  const info = gl.getExtension('WEBGL_debug_renderer_info')
-  return info ? String(gl.getParameter(info.UNMASKED_RENDERER_WEBGL)) : ''
 }
 
 // the first scene of this page load; scenes built again later are not

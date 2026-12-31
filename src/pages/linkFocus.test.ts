@@ -41,7 +41,7 @@ beforeEach(() => {
   fake.realms.length = 0
   vi.stubGlobal('location', { search: '' })
   vi.stubGlobal('window', { matchMedia: () => ({ matches: false }), addEventListener() {}, removeEventListener() {}, setTimeout, clearTimeout })
-  vi.stubGlobal('document', { createElement: () => ({ getContext: () => ({}) }) })
+  vi.stubGlobal('document', { createElement: () => ({ getContext: () => ({ getExtension: () => null }) }) })
   vi.stubGlobal('requestAnimationFrame', (fn: () => void) => setTimeout(fn, 0))
 })
 
