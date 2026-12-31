@@ -114,6 +114,16 @@ jobs:
           LHCI_FORM: ${{ matrix.form }}
         run: npx --yes @lhci/cli@0.15.1 autorun --config=lighthouserc.cjs
 
+      - name: Calculated phone, for comparison
+        if: always() && matrix.form == 'mobile'
+        env:
+          LHCI_TIMING: calculated
+        run: npx --yes @lhci/cli@0.15.1 autorun --config=lighthouserc.cjs
+
+      - name: Times
+        if: always()
+        run: node tools/lighthouse-times.mjs .lighthouseci
+
       - name: Keep the reports
         if: always()
         uses: actions/upload-artifact@v4

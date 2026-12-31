@@ -1,9 +1,10 @@
 // The built site (dist) as Vercel serves it: the headers from vercel.json, the content policy included, so a script
-// or request the policy blocks fails here the same way. The one difference is upgrade-insecure-requests, left out
-// because this server speaks plain http on 127.0.0.1.
+// or request the policy blocks fails here the same way, and text compressed, so a download weighs the same. The one
+// difference is upgrade-insecure-requests, left out because this server speaks plain http on 127.0.0.1.
 import { createServer } from 'node:http'
 import { readFile, stat } from 'node:fs/promises'
 import { extname, join, normalize } from 'node:path'
+import { brotliCompressSync } from 'node:zlib'
 
 const ROOT = new URL('../../dist/', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')
 const PORT = Number(process.env.PORT) || 4620
@@ -30,6 +31,9 @@ const TYPES = {
   '.mp3': 'audio/mpeg',
   '.wasm': 'application/wasm',
 }
+
+const TEXT = /^(text\/|application\/(json|manifest|xml|wasm)|image\/svg)/
+const packed = new Map()
 
 // vercel.json sources are path patterns like /(.*) and /assets/(.*)
 const rules = vercel.headers.map((h) => ({ re: new RegExp(`^${h.source}$`), headers: h.headers }))
@@ -62,6 +66,15 @@ createServer(async (req, res) => {
     found = await file('/404.html')
     status = 404
   }
-  res.writeHead(status, { 'Content-Type': TYPES[extname(found.full)] ?? 'application/octet-stream', ...headersFor(path) })
-  res.end(found.body)
+  const type = TYPES[extname(found.full)] ?? 'application/octet-stream'
+  const headers = { 'Content-Type': type, ...headersFor(path) }
+  let body = found.body
+  if (TEXT.test(type) && /\bbr\b/.test(req.headers['accept-encoding'] ?? '')) {
+    if (!packed.has(found.full)) packed.set(found.full, brotliCompressSync(body))
+    body = packed.get(found.full)
+    headers['Content-Encoding'] = 'br'
+    headers.Vary = 'Accept-Encoding'
+  }
+  res.writeHead(status, headers)
+  res.end(body)
 }).listen(PORT, '127.0.0.1', () => console.log(`listening on http://127.0.0.1:${PORT}/`))
