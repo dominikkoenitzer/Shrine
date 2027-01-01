@@ -72,7 +72,8 @@
 
 .sando-menu nav {
   display: flex;
-  gap: 22px;
+  flex-wrap: wrap;
+  gap: 0 22px;
 }
 
 .sando-menu a {
@@ -168,6 +169,7 @@
 .sando-fallback {
   position: absolute;
   inset: 0;
+  overflow-y: auto;
   display: grid;
   grid-template-rows: 1fr auto auto auto;
   text-align: center;
